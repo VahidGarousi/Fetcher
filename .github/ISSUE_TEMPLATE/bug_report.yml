@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a crash, wrong download behavior, or broken UI
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `uv run ytdl ...`
+        2. Select ...
+        3. See error
+    validations:
+      required: true
+
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Interface
+      options:
+        - Web Studio (`ytdl` / `ytdl web`)
+        - Terminal UI (`ytdl tui`)
+        - CLI (`ytdl download`)
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Environment (`uv run ytdl doctor --json`)
+      description: Paste output from `uv run ytdl doctor --json` and OS info (do NOT paste cookies or private tokens).
+      render: json

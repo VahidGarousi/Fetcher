@@ -5,15 +5,49 @@ build-backend = "hatchling.build"
 [project]
 name = "ytdl"
 version = "0.1.0"
-description = "Resumable terminal CLI for YouTube video and MP3 downloads with multi-backend speed racing."
+description = "Resumable YouTube video & MP3 downloader with local Light/Dark Web Studio, Textual TUI, CLI, multi-backend speed racing, and lossless ffmpeg muxing."
 readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Vahid Garousi" }]
 requires-python = ">=3.11"
+keywords = [
+    "youtube",
+    "downloader",
+    "yt-dlp",
+    "ffmpeg",
+    "mp3",
+    "cli",
+    "tui",
+    "textual",
+    "resumable",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Utilities",
+]
 dependencies = [
     "httpx>=0.29.0",
     "rich>=13.7",
     "textual>=8.2.8",
     "typer>=0.12",
 ]
+
+[project.urls]
+Homepage = "https://github.com/VahidGarousi/downloader"
+Repository = "https://github.com/VahidGarousi/downloader"
+Issues = "https://github.com/VahidGarousi/downloader/issues"
+Changelog = "https://github.com/VahidGarousi/downloader/blob/main/CHANGELOG.md"
 
 [project.scripts]
 ytdl = "ytdl.cli:run"
