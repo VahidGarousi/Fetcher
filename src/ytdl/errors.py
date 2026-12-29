@@ -11,6 +11,10 @@ class BackendError(RuntimeError):
         self.backend = backend
 
 
+class AuthRequiredError(BackendError):
+    """YouTube requested sign-in cookies / authentication for this request."""
+
+
 class VideoUnavailableError(BackendError):
     """The requested video is deleted, private, or otherwise unavailable."""
 
@@ -44,13 +48,43 @@ def classify_ytdlp_error(stderr: str, *, backend: str = "yt-dlp") -> BackendErro
     text = (stderr or "").strip() or "yt-dlp extraction failed."
     lowered = text.lower()
 
-    if any(token in lowered for token in ("geo-restricted", "not made this video available in your country", "blocked it in your country")):
+    if any(
+        token in lowered
+        for token in (
+            "sign in to confirm",
+            "not a bot",
+            "cookies-from-browser",
+            "login required",
+            "please sign in",
+            "members-only",
+        )
+    ):
+        return AuthRequiredError(text, backend=backend)
+    if any(
+        token in lowered
+        for token in (
+            "geo-restricted",
+            "not made this video available in your country",
+            "blocked it in your country",
+        )
+    ):
         return GeoBlockedError(text, backend=backend)
-    if any(token in lowered for token in ("video unavailable", "private video", "has been removed", "this video is unavailable")):
+    if any(
+        token in lowered
+        for token in (
+            "video unavailable",
+            "private video",
+            "has been removed",
+            "this video is unavailable",
+        )
+    ):
         return VideoUnavailableError(text, backend=backend)
     if any(token in lowered for token in ("http error 429", "too many requests", "rate limit")):
         return RateLimitedError(text, backend=backend)
-    if any(token in lowered for token in ("http error 403", "http error 410", "403 forbidden", "410 gone")):
+    if any(
+        token in lowered
+        for token in ("http error 403", "http error 410", "403 forbidden", "410 gone")
+    ):
         return ExpiredUrlError(text, backend=backend)
     if any(token in lowered for token in ("timed out", "timeout")):
         return NetworkTimeoutError(text, backend=backend)

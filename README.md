@@ -1,34 +1,38 @@
 # downloader
 
-A fast, resumable terminal CLI (`ytdl`) for downloading YouTube videos and audio (including MP3 and separate high-quality adaptive video/audio streams) with multi-backend speed racing and automatic fallback.
+A fast, resumable terminal GUI (`ytdl`) and scriptable CLI for downloading YouTube videos and audio (including MP3 and separate high-quality adaptive video/audio streams) with multi-backend speed racing and automatic fallback.
 
-## Quickstart
+## Quickstart (Full-Screen Terminal GUI)
 
 ```bash
 uv sync
-uv run ytdl --help
-uv run ytdl --version
-uv run ytdl doctor
+uv run ytdl                       # launch full-screen studio (mouse + arrow keys)
+uv run ytdl tui "YOUTUBE_URL"     # open studio and pre-fetch a URL
 ```
 
-## Commands
+In the studio you pick **Video quality** and **Audio / MP3 quality** side by side in a single step, choose **Merge into 1 video**, **Merge + keep MP3**, or **MP3 only**, and watch both download concurrently before `ffmpeg` merges them automatically.
+
+## YouTube Sign-In (Cookies)
+
+If YouTube asks to sign in (`Sign in to confirm you're not a bot`), use the built-in **Sign In** modal in the TUI (press `a`), or configure cookies from the CLI:
 
 ```bash
-# Interactive format picker (presets or separate video + audio streams, merge/both/MP3)
-uv run ytdl download "https://www.youtube.com/watch?v=VIDEO_ID"
+uv run ytdl auth                          # show detected browsers & current auth
+uv run ytdl auth --browser firefox        # use your signed-in browser session
+uv run ytdl auth --open                   # open YouTube + cookie guide in browser
+uv run ytdl auth --cookies /path/to/cookies.txt
+uv run ytdl auth --clear
+```
 
-# Non-interactive high-quality MP4 or MP3
+## Scriptable CLI Commands
+
+```bash
 uv run ytdl download "URL" --quality 1080p --merge
 uv run ytdl download "URL" --quality 1080p --separate   # merged video + standalone MP3
 uv run ytdl download "URL" --mp3 --audio-bitrate 320
-
-# Show backend race table or emit JSON for scripts
-uv run ytdl download "URL" --quality best --show-race --json
-
-# Playlists with range slicing and failure isolation
+uv run ytdl download "URL" --quality best --cookies-from-browser firefox --show-race --json
 uv run ytdl download "PLAYLIST_URL" --playlist-start 1 --playlist-end 5 --mp3
 
-# Resume incomplete downloads, inspect history, or check dependencies
 uv run ytdl resume
 uv run ytdl history
 uv run ytdl config path
@@ -53,18 +57,5 @@ piped_instances = []
 invidious_instances = []
 race_timeout = 6.0
 no_race = false
+cookies_from_browser = "firefox"
 ```
-
-### Environment Variables
-
-- `YTDL_CONFIG_DIR` — overrides config directory
-- `YTDL_STATE_DIR` — overrides state directory (history ledger & logs live under `<state_dir>`)
-
-## Local Toolchain
-
-Required tools checked by `ytdl doctor`: `yt-dlp`, `ffmpeg`, `ffprobe`.
-Optional tools: `node` (JavaScript signature challenges), `aria2c`.
-
-## OpenSpec History
-
-All 9 roadmap changes from [ROADMAP.md](ROADMAP.md) are archived under `openspec/changes/archive/` with durable specs in `openspec/specs/`.

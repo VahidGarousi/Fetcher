@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 from typing import Annotated
 
 from rich.console import Console
@@ -15,6 +16,13 @@ from rich.table import Table
 import typer
 
 from ytdl import __version__
+from ytdl.auth import (
+    COOKIES_GUIDE_URL,
+    YOUTUBE_LOGIN_URL,
+    detect_installed_browsers,
+    open_url,
+    validate_cookies_file,
+)
 from ytdl.backends import (
     BackendProvider,
     CobaltBackend,
@@ -32,6 +40,7 @@ from ytdl.config import (
 )
 from ytdl.doctor import ToolCheckResult, has_required_failures, run_doctor
 from ytdl.downloader import list_incomplete_states, resume_from_state
+from ytdl.errors import AuthRequiredError
 from ytdl.history import HistoryStore, pick_incomplete_state, render_history_table
 from ytdl.logging_config import LOGGER_NAME, configure_logging
 from ytdl.media import MediaMetadata, process_outputs
@@ -48,11 +57,17 @@ from ytdl.racer import download_with_fallback, race_backends, render_race_table
 
 app = typer.Typer(
     name="ytdl",
-    help="Resumable terminal CLI for YouTube video and MP3 downloads.",
-    no_args_is_help=True,
+    help="Resumable terminal CLI & TUI for YouTube video and MP3 downloads.",
+    invoke_without_command=True,
 )
 config_app = typer.Typer(help="Inspect or edit persistent ytdl configuration.")
 app.add_typer(config_app, name="config")
+
+
+def _launch_tui(initial_url: str = "") -> None:
+    from ytdl.tui import YtdlApp
+
+    YtdlApp(initial_url=initial_url).run()
 
 
 def _version_callback(value: bool) -> None:
@@ -63,6 +78,7 @@ def _version_callback(value: bool) -> None:
 
 @app.callback()
 def main(
+    ctx: typer.Context,
     version: Annotated[
         bool | None,
         typer.Option(
@@ -90,6 +106,11 @@ def main(
         raise typer.Exit(code=2) from exc
 
     logging.getLogger(LOGGER_NAME).debug("Initialized CLI (version %s)", __version__)
+    if ctx.invoked_subcommand is None:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            _launch_tui()
+        else:
+            typer.echo(ctx.get_help())
 
 
 def _render_doctor_table(results: list[ToolCheckResult]) -> None:
@@ -155,9 +176,20 @@ def _select_backends(config: UserConfig, backend_spec: str | None) -> list[Backe
         return build_backends(config.to_registry_config())
     spec = backend_spec.strip()
     if spec.startswith("yt-dlp:"):
-        return [YtDlpBackend(player_client=spec.split(":", 1)[1])]
+        return [
+            YtDlpBackend(
+                player_client=spec.split(":", 1)[1],
+                cookies_from_browser=config.cookies_from_browser,
+                cookies_file=config.cookies_file,
+            )
+        ]
     if spec == "yt-dlp":
-        return [YtDlpBackend()]
+        return [
+            YtDlpBackend(
+                cookies_from_browser=config.cookies_from_browser,
+                cookies_file=config.cookies_file,
+            )
+        ]
     if spec.startswith("cobalt:"):
         return [CobaltBackend(spec.split(":", 1)[1], timeout=config.race_timeout)]
     if spec.startswith("piped:"):
@@ -357,6 +389,17 @@ def download(
         str | None,
         typer.Option("--backend", help="Force a specific backend (e.g. yt-dlp:ios)."),
     ] = None,
+    cookies_from_browser: Annotated[
+        str | None,
+        typer.Option(
+            "--cookies-from-browser",
+            help="Load YouTube auth cookies from a signed-in browser (e.g. firefox, chrome, brave).",
+        ),
+    ] = None,
+    cookies: Annotated[
+        Path | None,
+        typer.Option("--cookies", help="Path to a Netscape-format cookies.txt file."),
+    ] = None,
     playlist_start: Annotated[
         int | None,
         typer.Option("--playlist-start", help="1-based start index for playlists."),
@@ -384,6 +427,8 @@ def download(
     cfg = load_config().with_overrides(
         output_dir=output,
         no_race=True if no_race else None,
+        cookies_from_browser=cookies_from_browser,
+        cookies_file=str(cookies) if cookies is not None else None,
     )
     backends = _select_backends(cfg, backend)
     expanded = expand_urls(urls, start=playlist_start, end=playlist_end)
@@ -406,6 +451,15 @@ def download(
             )
         except SelectionCancelled:
             return BatchItemResult(url=target_url, ok=False, error="Cancelled by user.")
+        except AuthRequiredError as exc:
+            return BatchItemResult(
+                url=target_url,
+                ok=False,
+                error=(
+                    f"{exc}\n"
+                    "Hint: Run `ytdl auth` (or pass `--cookies-from-browser firefox` / `--cookies cookies.txt`)."
+                ),
+            )
 
     results = run_batch(expanded, _handle)
     if json_output:
@@ -413,12 +467,69 @@ def download(
     else:
         for item in results:
             if item.ok:
-                console.print(f"[green]OK[/green] {item.url} -> {', '.join(item.outputs)}")
+                console.print(f"OK {item.url} -> {', '.join(item.outputs)}", markup=False)
             else:
-                console.print(f"[red]FAILED[/red] {item.url}: {item.error}")
+                console.print(f"FAILED {item.url}: {item.error}", markup=False)
 
     if any(not r.ok for r in results):
         raise typer.Exit(code=1)
+
+
+@app.command()
+def tui(
+    url: Annotated[
+        str | None,
+        typer.Argument(help="Optional YouTube URL to prefill and fetch immediately."),
+    ] = None,
+) -> None:
+    """Launch the full-screen terminal GUI (single-step video + audio/MP3 picker)."""
+    _launch_tui(initial_url=url or "")
+
+
+@app.command()
+def auth(
+    browser: Annotated[
+        str | None,
+        typer.Option("--browser", help="Save a signed-in browser for cookies (e.g. firefox, chrome)."),
+    ] = None,
+    cookies: Annotated[
+        Path | None,
+        typer.Option("--cookies", help="Validate and save a cookies.txt file path."),
+    ] = None,
+    open_login: Annotated[
+        bool,
+        typer.Option("--open", help="Open YouTube in your default browser."),
+    ] = False,
+    clear: Annotated[
+        bool,
+        typer.Option("--clear", help="Clear saved cookie/auth settings."),
+    ] = False,
+) -> None:
+    """Configure YouTube authentication cookies for yt-dlp."""
+    cfg = load_config()
+    if clear:
+        save_config(cfg.with_overrides(cookies_from_browser="", cookies_file=""))
+        typer.echo("Cleared saved YouTube auth settings.")
+        return
+    if open_login:
+        open_url(YOUTUBE_LOGIN_URL)
+        typer.echo(f"Opened {YOUTUBE_LOGIN_URL}")
+        typer.echo(f"Cookie guide: {COOKIES_GUIDE_URL}")
+    if browser is not None:
+        save_config(cfg.with_overrides(cookies_from_browser=browser.strip(), cookies_file=""))
+        typer.echo(f"Saved cookies_from_browser = {browser.strip()}")
+        return
+    if cookies is not None:
+        resolved = validate_cookies_file(str(cookies))
+        save_config(cfg.with_overrides(cookies_from_browser="", cookies_file=str(resolved)))
+        typer.echo(f"Saved cookies_file = {resolved}")
+        return
+    if not open_login:
+        browsers = detect_installed_browsers()
+        typer.echo(f"Detected browsers: {', '.join(browsers) if browsers else 'none'}")
+        typer.echo(f"Current cookies_from_browser: {cfg.cookies_from_browser or 'none'}")
+        typer.echo(f"Current cookies_file: {cfg.cookies_file or 'none'}")
+        typer.echo("Examples: `ytdl auth --browser firefox` or `ytdl auth --open`")
 
 
 @app.command()
@@ -482,6 +593,8 @@ def config_show() -> None:
         "invidious_instances": list(cfg.invidious_instances),
         "race_timeout": cfg.race_timeout,
         "no_race": cfg.no_race,
+        "cookies_from_browser": cfg.cookies_from_browser,
+        "cookies_file": cfg.cookies_file,
     }
     typer.echo(json.dumps(payload, indent=2))
 

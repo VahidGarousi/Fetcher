@@ -1,0 +1,816 @@
+"""Full-screen Textual terminal GUI for ytdl (single-step video + audio/MP3 picker)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+import time
+
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Container, Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Header,
+    Input,
+    Label,
+    LoadingIndicator,
+    OptionList,
+    ProgressBar,
+    RadioButton,
+    RadioSet,
+    Static,
+    TabbedContent,
+    TabPane,
+)
+from textual.widgets.option_list import Option
+
+from ytdl.auth import (
+    COOKIES_GUIDE_URL,
+    YOUTUBE_LOGIN_URL,
+    detect_installed_browsers,
+    open_url,
+    validate_cookies_file,
+)
+from ytdl.backends import BackendProvider, build_backends
+from ytdl.config import UserConfig, load_config, render_filename_stem, save_config
+from ytdl.downloader import list_incomplete_states, resume_from_state
+from ytdl.errors import AuthRequiredError, BackendError
+from ytdl.history import HistoryStore
+from ytdl.media import MediaMetadata, process_outputs
+from ytdl.models import MediaFormat, VideoInfo
+from ytdl.paths import resolve_paths
+from ytdl.picker import OutputMode, format_bytes
+from ytdl.racer import download_with_fallback, race_backends
+
+NO_VIDEO_KEY = "__none__"
+
+
+@dataclass(frozen=True)
+class AudioChoice:
+    """Represents an audio stream choice or an explicit MP3 preset."""
+
+    key: str
+    fmt: MediaFormat | None
+    mp3_bitrate_kbps: int
+    force_mp3: bool = False
+
+
+def _format_duration(seconds: int | None) -> str:
+    if seconds is None:
+        return "--:--"
+    mins, secs = divmod(seconds, 60)
+    hours, mins = divmod(mins, 60)
+    if hours:
+        return f"{hours}:{mins:02d}:{secs:02d}"
+    return f"{mins}:{secs:02d}"
+
+
+def _auth_badge(config: UserConfig) -> str:
+    if config.cookies_from_browser:
+        return f"Auth: {config.cookies_from_browser}"
+    if config.cookies_file:
+        return f"Auth: {Path(config.cookies_file).name}"
+    return "Sign In"
+
+
+class AuthModal(ModalScreen[tuple[str | None, str | None] | None]):
+    """Friendly modal guiding users to connect a signed-in browser or cookies.txt."""
+
+    CSS = """
+    AuthModal {
+        align: center middle;
+    }
+    #auth-dialog {
+        width: 72;
+        height: auto;
+        max-height: 90%;
+        padding: 1 2;
+        border: round $accent;
+        background: $surface;
+    }
+    #auth-title {
+        text-style: bold;
+        color: $accent;
+        margin-bottom: 1;
+    }
+    .auth-row {
+        height: auto;
+        margin: 1 0;
+    }
+    .auth-row Button {
+        margin-right: 1;
+    }
+    #auth-error {
+        color: $error;
+        margin-top: 1;
+    }
+    """
+
+    def __init__(
+        self,
+        *,
+        reason: str = "",
+        browsers: list[str] | None = None,
+        current_cookies_file: str | None = None,
+    ) -> None:
+        super().__init__()
+        self._reason = reason
+        self._browsers = detect_installed_browsers() if browsers is None else browsers
+        self._current_cookies_file = current_cookies_file or ""
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="auth-dialog"):
+            yield Label("Sign In to YouTube (Cookies)", id="auth-title")
+            if self._reason:
+                yield Static(self._reason)
+            yield Static(
+                "Option 1: Pick a browser where you are already signed into YouTube "
+                "(no password or token needed):"
+            )
+            with Horizontal(classes="auth-row", id="browser-buttons"):
+                if self._browsers:
+                    for browser in self._browsers:
+                        yield Button(
+                            f"Use {browser}",
+                            id=f"browser-{browser}",
+                            variant="primary",
+                        )
+                else:
+                    yield Static("No supported browsers detected on PATH.")
+
+            yield Static(
+                "Option 2: Open YouTube in your browser, export cookies.txt, "
+                "and paste its path below:"
+            )
+            with Horizontal(classes="auth-row"):
+                yield Button("Open YouTube", id="open-youtube")
+                yield Button("Cookie Guide", id="open-guide")
+            yield Input(
+                value=self._current_cookies_file,
+                placeholder="/path/to/cookies.txt",
+                id="cookies-path-input",
+            )
+            yield Static("", id="auth-error")
+            with Horizontal(classes="auth-row"):
+                yield Button("Use cookies.txt", id="save-cookies", variant="success")
+                yield Button("Clear Auth", id="clear-auth")
+                yield Button("Cancel", id="cancel-auth", variant="error")
+
+    @on(Button.Pressed)
+    def handle_button(self, event: Button.Pressed) -> None:
+        btn_id = event.button.id or ""
+        if btn_id.startswith("browser-"):
+            browser = btn_id.removeprefix("browser-")
+            self.dismiss((browser, None))
+            return
+        if btn_id == "open-youtube":
+            open_url(YOUTUBE_LOGIN_URL)
+            self.notify("Opened YouTube in your browser.")
+            return
+        if btn_id == "open-guide":
+            open_url(COOKIES_GUIDE_URL)
+            self.notify("Opened yt-dlp cookies guide.")
+            return
+        if btn_id == "save-cookies":
+            raw_path = self.query_one("#cookies-path-input", Input).value
+            try:
+                resolved = validate_cookies_file(raw_path)
+            except ValueError as exc:
+                self.query_one("#auth-error", Static).update(str(exc))
+                return
+            self.dismiss((None, str(resolved)))
+            return
+        if btn_id == "clear-auth":
+            self.dismiss(("", ""))
+            return
+        if btn_id == "cancel-auth":
+            self.dismiss(None)
+
+
+class YtdlApp(App[None]):
+    """Modern full-screen terminal downloader with single-step format selection."""
+
+    TITLE = "ytdl"
+    SUB_TITLE = "YouTube Downloader Studio"
+
+    CSS = """
+    Screen {
+        background: $background;
+    }
+    #url-bar {
+        height: auto;
+        padding: 1 1 0 1;
+    }
+    #url-input {
+        width: 1fr;
+    }
+    #fetch-btn, #auth-btn {
+        margin-left: 1;
+    }
+    #video-meta {
+        height: auto;
+        margin: 1 1 0 1;
+        padding: 0 1;
+        border: round $panel;
+        color: $text;
+    }
+    #fetch-spinner {
+        height: 3;
+        display: none;
+    }
+    #fetch-spinner.visible {
+        display: block;
+    }
+    #pickers {
+        height: 1fr;
+        min-height: 10;
+        padding: 1 1 0 1;
+    }
+    .picker-panel {
+        width: 1fr;
+        height: 100%;
+        border: round $accent;
+        padding: 0 1;
+        margin-right: 1;
+    }
+    .picker-panel.last {
+        margin-right: 0;
+    }
+    .panel-title {
+        text-style: bold;
+        color: $accent;
+        padding-bottom: 0;
+    }
+    OptionList {
+        height: 1fr;
+    }
+    #output-bar {
+        height: auto;
+        margin: 1 1 0 1;
+        padding: 0 1;
+        border: round $panel;
+        align-vertical: middle;
+    }
+    #output-mode-set {
+        layout: horizontal;
+        width: 1fr;
+        height: auto;
+        border: none;
+        padding: 0;
+    }
+    #output-mode-set RadioButton {
+        margin-right: 2;
+    }
+    #download-btn {
+        min-width: 18;
+    }
+    #progress-card {
+        height: auto;
+        margin: 1;
+        padding: 1;
+        border: round $success;
+    }
+    .progress-row {
+        height: 1;
+        margin-bottom: 0;
+    }
+    .progress-label {
+        width: 10;
+        text-style: bold;
+    }
+    .progress-bar {
+        width: 1fr;
+        margin: 0 1;
+    }
+    .progress-detail {
+        width: 24;
+        color: $text-muted;
+    }
+    #status-line {
+        margin-top: 1;
+        color: $text;
+    }
+    #history-actions {
+        height: auto;
+        padding: 1;
+    }
+    #history-actions Button {
+        margin-right: 1;
+    }
+    DataTable {
+        height: 1fr;
+        margin: 0 1 1 1;
+    }
+    """
+
+    BINDINGS = [
+        Binding("f", "fetch", "Fetch"),
+        Binding("d", "download", "Download"),
+        Binding("a", "open_auth", "Sign In"),
+        Binding("r", "refresh_history", "Refresh History"),
+        Binding("q", "quit", "Quit"),
+    ]
+
+    def __init__(
+        self,
+        *,
+        initial_url: str = "",
+        config: UserConfig | None = None,
+        backends_factory: Callable[[UserConfig], list[BackendProvider]] | None = None,
+    ) -> None:
+        super().__init__()
+        self._initial_url = initial_url
+        self._config = load_config() if config is None else config
+        self._backends_factory = backends_factory or (
+            lambda cfg: build_backends(cfg.to_registry_config())
+        )
+        self._video_info: VideoInfo | None = None
+        self._backends: list[BackendProvider] = []
+        self._winning_backend: str = "yt-dlp"
+        self._video_choices: list[MediaFormat | None] = []
+        self._audio_choices: list[AudioChoice] = []
+        self._selected_video_idx: int = 0
+        self._selected_audio_idx: int = 0
+        self._is_downloading = False
+        self._incomplete_paths: list[Path] = []
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=False)
+        with TabbedContent(id="tabs"):
+            with TabPane("Download", id="tab-download"):
+                with Horizontal(id="url-bar"):
+                    yield Input(
+                        value=self._initial_url,
+                        placeholder="Paste a YouTube video URL here...",
+                        id="url-input",
+                    )
+                    yield Button("Fetch", id="fetch-btn", variant="primary")
+                    yield Button(_auth_badge(self._config), id="auth-btn")
+
+                yield Static(
+                    "Paste a YouTube link and press Fetch (or Enter).",
+                    id="video-meta",
+                    markup=False,
+                )
+                yield LoadingIndicator(id="fetch-spinner")
+
+                with Horizontal(id="pickers"):
+                    with Vertical(classes="picker-panel"):
+                        yield Label("1. VIDEO QUALITY", classes="panel-title")
+                        yield OptionList(id="video-list")
+                    with Vertical(classes="picker-panel last"):
+                        yield Label("2. AUDIO / MP3 QUALITY", classes="panel-title")
+                        yield OptionList(id="audio-list")
+
+                with Horizontal(id="output-bar"):
+                    with RadioSet(id="output-mode-set"):
+                        yield RadioButton("Merge into 1 video", id="mode-merge", value=True)
+                        yield RadioButton("Merge + keep MP3", id="mode-both")
+                        yield RadioButton("MP3 only", id="mode-audio")
+                    yield Button(
+                        "Download Now",
+                        id="download-btn",
+                        variant="success",
+                        disabled=True,
+                    )
+
+                with Container(id="progress-card"):
+                    with Horizontal(classes="progress-row"):
+                        yield Label("Video", classes="progress-label")
+                        yield ProgressBar(total=100, show_eta=False, id="video-bar", classes="progress-bar")
+                        yield Static("Idle", id="video-detail", classes="progress-detail", markup=False)
+                    with Horizontal(classes="progress-row"):
+                        yield Label("Audio", classes="progress-label")
+                        yield ProgressBar(total=100, show_eta=False, id="audio-bar", classes="progress-bar")
+                        yield Static("Idle", id="audio-detail", classes="progress-detail", markup=False)
+                    yield Static(
+                        f"Save to: {self._config.output_dir}",
+                        id="status-line",
+                        markup=False,
+                    )
+
+            with TabPane("History & Resume", id="tab-history"):
+                with Horizontal(id="history-actions"):
+                    yield Button("Resume Selected", id="resume-btn", variant="primary")
+                    yield Button("Refresh", id="refresh-history-btn")
+                yield DataTable(id="incomplete-table")
+                yield DataTable(id="history-table")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self._load_history_tables()
+        if self._initial_url.strip():
+            self.action_fetch()
+
+    def _history_store(self) -> HistoryStore:
+        return HistoryStore(resolve_paths().state_dir / "history.json")
+
+    def _load_history_tables(self) -> None:
+        incomplete_table = self.query_one("#incomplete-table", DataTable)
+        incomplete_table.clear(columns=True)
+        incomplete_table.add_columns("File", "Progress", "Backend", "Status")
+        incomplete_table.cursor_type = "row"
+        items = list_incomplete_states(self._config.output_dir)
+        self._incomplete_paths = [p for p, _ in items]
+        for _, state in items:
+            pct = (
+                f"{(state.downloaded_bytes / state.total_size) * 100:.1f}%"
+                if state.total_size
+                else format_bytes(state.downloaded_bytes)
+            )
+            incomplete_table.add_row(
+                state.target_path.name,
+                pct,
+                state.stream_ref.backend_name,
+                state.status,
+            )
+
+        history_table = self.query_one("#history-table", DataTable)
+        history_table.clear(columns=True)
+        history_table.add_columns("When", "Status", "Title", "Backend", "Size")
+        history_table.cursor_type = "row"
+        for entry in self._history_store().list_entries():
+            history_table.add_row(
+                entry.timestamp_iso,
+                entry.status,
+                entry.title,
+                entry.backend_name,
+                format_bytes(entry.total_size or entry.bytes_downloaded),
+            )
+
+    def _set_status(self, message: str) -> None:
+        self.query_one("#status-line", Static).update(message)
+
+    def _set_loading(self, loading: bool) -> None:
+        spinner = self.query_one("#fetch-spinner", LoadingIndicator)
+        spinner.set_class(loading, "visible")
+        self.query_one("#fetch-btn", Button).disabled = loading
+
+    def _current_output_mode(self) -> OutputMode:
+        radio = self.query_one("#output-mode-set", RadioSet)
+        if radio.pressed_button is not None:
+            btn_id = radio.pressed_button.id
+            if btn_id == "mode-both":
+                return "both"
+            if btn_id == "mode-audio":
+                return "audio_only"
+        return "merge"
+
+    def action_fetch(self) -> None:
+        url = self.query_one("#url-input", Input).value.strip()
+        if not url:
+            self._set_status("Please paste a YouTube URL first.")
+            return
+        self._set_loading(True)
+        self._set_status("Fetching available video & audio formats...")
+        self.query_one("#download-btn", Button).disabled = True
+        self._fetch_worker(url)
+
+    def action_download(self) -> None:
+        if self._video_info is None or self._is_downloading:
+            return
+        self._is_downloading = True
+        self.query_one("#download-btn", Button).disabled = True
+        self._download_worker()
+
+    def action_open_auth(self) -> None:
+        self._prompt_auth(reason="")
+
+    def action_refresh_history(self) -> None:
+        self._load_history_tables()
+        self.notify("History refreshed.")
+
+    def _prompt_auth(self, *, reason: str, retry_after: bool = False) -> None:
+        def _on_dismiss(result: tuple[str | None, str | None] | None) -> None:
+            if result is None:
+                return
+            browser, cookies_file = result
+            if browser == "" and cookies_file == "":
+                self._config = self._config.with_overrides(
+                    cookies_from_browser="", cookies_file=""
+                )
+            elif browser:
+                self._config = self._config.with_overrides(
+                    cookies_from_browser=browser, cookies_file=""
+                )
+            elif cookies_file:
+                self._config = self._config.with_overrides(
+                    cookies_from_browser="", cookies_file=cookies_file
+                )
+            save_config(self._config)
+            self.query_one("#auth-btn", Button).label = _auth_badge(self._config)
+            self._set_status(f"Saved auth settings ({_auth_badge(self._config)}).")
+            if retry_after and (browser or cookies_file):
+                self.action_fetch()
+
+        self.push_screen(
+            AuthModal(
+                reason=reason,
+                current_cookies_file=self._config.cookies_file,
+            ),
+            _on_dismiss,
+        )
+
+    @on(Input.Submitted, "#url-input")
+    def on_url_submitted(self) -> None:
+        self.action_fetch()
+
+    @on(Button.Pressed, "#fetch-btn")
+    def on_fetch_pressed(self) -> None:
+        self.action_fetch()
+
+    @on(Button.Pressed, "#auth-btn")
+    def on_auth_pressed(self) -> None:
+        self.action_open_auth()
+
+    @on(Button.Pressed, "#download-btn")
+    def on_download_pressed(self) -> None:
+        self.action_download()
+
+    @on(Button.Pressed, "#refresh-history-btn")
+    def on_refresh_pressed(self) -> None:
+        self.action_refresh_history()
+
+    @on(Button.Pressed, "#resume-btn")
+    def on_resume_pressed(self) -> None:
+        table = self.query_one("#incomplete-table", DataTable)
+        if not self._incomplete_paths or table.cursor_row >= len(self._incomplete_paths):
+            self.notify("No incomplete download selected.", severity="warning")
+            return
+        state_path = self._incomplete_paths[table.cursor_row]
+        self._resume_worker(state_path)
+
+    @on(OptionList.OptionSelected, "#video-list")
+    def on_video_selected(self, event: OptionList.OptionSelected) -> None:
+        self._selected_video_idx = event.option_index
+
+    @on(OptionList.OptionHighlighted, "#video-list")
+    def on_video_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        self._selected_video_idx = event.option_index
+
+    @on(OptionList.OptionSelected, "#audio-list")
+    def on_audio_selected(self, event: OptionList.OptionSelected) -> None:
+        self._selected_audio_idx = event.option_index
+
+    @on(OptionList.OptionHighlighted, "#audio-list")
+    def on_audio_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        self._selected_audio_idx = event.option_index
+
+    def _populate_pickers(self, info: VideoInfo, backend_name: str) -> None:
+        self._video_info = info
+        self._winning_backend = backend_name
+        meta = (
+            f"{info.title}  |  {info.uploader or 'Unknown'}  |  "
+            f"{_format_duration(info.duration_seconds)}  |  Backend: {backend_name}"
+        )
+        self.query_one("#video-meta", Static).update(meta)
+
+        vlist = self.query_one("#video-list", OptionList)
+        vlist.clear_options()
+        self._video_choices = []
+        for fmt in [*info.video_formats, *info.progressive_formats]:
+            kind_tag = "video" if fmt.kind == "video" else "combined"
+            label = (
+                f"{fmt.resolution_label:<8} {fmt.codec_label:<8} {fmt.ext:<4} "
+                f"{format_bytes(fmt.filesize):>9}  ({kind_tag})"
+            )
+            self._video_choices.append(fmt)
+            vlist.add_option(Option(label, id=fmt.format_id))
+        self._video_choices.append(None)
+        vlist.add_option(Option("Audio only (skip video)", id=NO_VIDEO_KEY))
+        vlist.highlighted = 0
+        self._selected_video_idx = 0
+
+        alist = self.query_one("#audio-list", OptionList)
+        alist.clear_options()
+        self._audio_choices = []
+        best_audio = info.audio_formats[0] if info.audio_formats else None
+        if best_audio is not None:
+            for bitrate in (320, 192, 128):
+                label = f"MP3 {bitrate} kbps  (from {best_audio.codec_label} {format_bytes(best_audio.filesize)})"
+                key = f"mp3-{bitrate}"
+                self._audio_choices.append(
+                    AudioChoice(key=key, fmt=best_audio, mp3_bitrate_kbps=bitrate, force_mp3=True)
+                )
+                alist.add_option(Option(label, id=key))
+        for fmt in info.audio_formats:
+            abr = f"{int(round(fmt.abr_kbps))}k" if fmt.abr_kbps else "?"
+            lang = f" [{fmt.language}]" if fmt.language else ""
+            label = f"{abr:<6} {fmt.codec_label:<8} {fmt.ext:<4} {format_bytes(fmt.filesize):>9}{lang}"
+            key = f"audio-{fmt.format_id}"
+            self._audio_choices.append(AudioChoice(key=key, fmt=fmt, mp3_bitrate_kbps=192))
+            alist.add_option(Option(label, id=key))
+        alist.highlighted = 0
+        self._selected_audio_idx = 0
+
+        self.query_one("#download-btn", Button).disabled = False
+        self._set_status("Pick Video & Audio above, then press Download Now.")
+
+    @work(thread=True, exclusive=True)
+    def _fetch_worker(self, url: str) -> None:
+        try:
+            backends = self._backends_factory(self._config)
+            self._backends = backends
+            active = backends[0]
+            if not self._config.no_race and len(backends) > 1:
+                report = race_backends(
+                    backends,
+                    url,
+                    timeout=self._config.race_timeout,
+                    measure_throughput=False,
+                )
+                if report.winner is not None:
+                    for backend in backends:
+                        if backend.name == report.winner.backend_name:
+                            active = backend
+                            break
+            info = active.resolve(url)
+            self.call_from_thread(self._set_loading, False)
+            self.call_from_thread(self._populate_pickers, info, active.name)
+        except AuthRequiredError as exc:
+            self.call_from_thread(self._set_loading, False)
+            self.call_from_thread(
+                self._set_status,
+                "YouTube asked for sign-in cookies. Use the Sign In dialog to connect your browser.",
+            )
+            self.call_from_thread(
+                self._prompt_auth,
+                reason=str(exc),
+                retry_after=True,
+            )
+        except Exception as exc:
+            self.call_from_thread(self._set_loading, False)
+            self.call_from_thread(self._set_status, f"Fetch failed: {exc}")
+
+    def _update_bar(
+        self, bar_id: str, detail_id: str, downloaded: int, total: int | None, started: float
+    ) -> None:
+        bar = self.query_one(f"#{bar_id}", ProgressBar)
+        if total and total > 0:
+            bar.update(total=total, progress=downloaded)
+            pct = (downloaded / total) * 100.0
+            elapsed = max(time.monotonic() - started, 1e-3)
+            speed = downloaded / elapsed
+            detail = f"{pct:5.1f}%  {format_bytes(int(speed))}/s"
+        else:
+            bar.update(total=None, progress=downloaded)
+            detail = format_bytes(downloaded)
+        self.query_one(f"#{detail_id}", Static).update(detail)
+
+    @work(thread=True, exclusive=True)
+    def _download_worker(self) -> None:
+        assert self._video_info is not None
+        info = self._video_info
+        mode = self._current_output_mode()
+        selected_video = (
+            self._video_choices[self._selected_video_idx]
+            if self._selected_video_idx < len(self._video_choices)
+            else None
+        )
+        selected_audio = (
+            self._audio_choices[self._selected_audio_idx]
+            if self._selected_audio_idx < len(self._audio_choices)
+            else None
+        )
+        if selected_video is None and mode == "merge":
+            mode = "audio_only"
+
+        out_dir = self._config.output_dir
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stem = out_dir / render_filename_stem(self._config.filename_template, info)
+        metadata = MediaMetadata(title=info.title, artist=info.uploader, year=info.upload_year)
+
+        video_path: Path | None = None
+        audio_path: Path | None = None
+        progressive_path: Path | None = None
+        total_bytes = 0
+        winner = self._winning_backend
+        started = time.monotonic()
+
+        self.call_from_thread(self._set_status, "Downloading selected stream(s)...")
+        try:
+            def _dl_video() -> tuple[int, str]:
+                assert selected_video is not None
+                ref = selected_video.to_stream_ref(info.url)
+                target = (
+                    Path(f"{stem}.{selected_video.ext}")
+                    if selected_video.kind == "progressive"
+                    else Path(f"{stem}.video.{selected_video.ext}")
+                )
+                res, used = download_with_fallback(
+                    self._backends,
+                    info.url,
+                    target,
+                    ref,
+                    measure_throughput=not self._config.no_race,
+                    timeout=self._config.race_timeout,
+                    on_fallback=lambda f, n, e: self.call_from_thread(
+                        self._set_status, f"Fallback: {f} -> {n} ({e})"
+                    ),
+                    progress_cb=lambda c, t: self.call_from_thread(
+                        self._update_bar, "video-bar", "video-detail", c, t, started
+                    ),
+                )
+                return res.bytes_downloaded, used
+
+            def _dl_audio() -> tuple[int, str]:
+                assert selected_audio is not None and selected_audio.fmt is not None
+                ref = selected_audio.fmt.to_stream_ref(info.url)
+                target = Path(f"{stem}.audio.{selected_audio.fmt.ext}")
+                res, used = download_with_fallback(
+                    self._backends,
+                    info.url,
+                    target,
+                    ref,
+                    measure_throughput=not self._config.no_race,
+                    timeout=self._config.race_timeout,
+                    on_fallback=lambda f, n, e: self.call_from_thread(
+                        self._set_status, f"Fallback: {f} -> {n} ({e})"
+                    ),
+                    progress_cb=lambda c, t: self.call_from_thread(
+                        self._update_bar, "audio-bar", "audio-detail", c, t, started
+                    ),
+                )
+                return res.bytes_downloaded, used
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                v_future = None
+                a_future = None
+                if selected_video is not None and mode != "audio_only":
+                    if selected_video.kind == "progressive":
+                        progressive_path = Path(f"{stem}.{selected_video.ext}")
+                    else:
+                        video_path = Path(f"{stem}.video.{selected_video.ext}")
+                    v_future = pool.submit(_dl_video)
+                if selected_audio is not None and selected_audio.fmt is not None:
+                    if video_path is not None or mode in {"audio_only", "both"}:
+                        audio_path = Path(f"{stem}.audio.{selected_audio.fmt.ext}")
+                        a_future = pool.submit(_dl_audio)
+
+                if v_future is not None:
+                    v_bytes, winner = v_future.result()
+                    total_bytes += v_bytes
+                    self.call_from_thread(
+                        self.query_one("#video-detail", Static).update, "Done"
+                    )
+                if a_future is not None:
+                    a_bytes, winner = a_future.result()
+                    total_bytes += a_bytes
+                    self.call_from_thread(
+                        self.query_one("#audio-detail", Static).update, "Done"
+                    )
+
+            self.call_from_thread(self._set_status, "Merging / converting with ffmpeg...")
+            bitrate = selected_audio.mp3_bitrate_kbps if selected_audio else 192
+            outputs = process_outputs(
+                output_mode=mode,
+                output_stem=stem,
+                video_path=video_path,
+                audio_path=audio_path,
+                progressive_path=progressive_path,
+                mp3_bitrate_kbps=bitrate,
+                metadata=metadata,
+            )
+            self._history_store().record(
+                source_url=info.url,
+                title=info.title,
+                output_paths=outputs,
+                backend_name=winner,
+                status="completed",
+                bytes_downloaded=total_bytes,
+                total_size=total_bytes,
+            )
+            saved = ", ".join(p.name for p in outputs)
+            self.call_from_thread(
+                self._set_status, f"Done ({winner}): saved {saved} in {out_dir}"
+            )
+            self.call_from_thread(self._load_history_tables)
+        except Exception as exc:
+            self.call_from_thread(self._set_status, f"Download failed: {exc}")
+        finally:
+            self._is_downloading = False
+            self.call_from_thread(
+                setattr, self.query_one("#download-btn", Button), "disabled", False
+            )
+
+    @work(thread=True, exclusive=True)
+    def _resume_worker(self, state_path: Path) -> None:
+        self.call_from_thread(self._set_status, f"Resuming {state_path.name}...")
+        try:
+            result = resume_from_state(state_path)
+            self.call_from_thread(
+                self._set_status,
+                f"Resumed {result.target_path.name} ({result.status}).",
+            )
+            self.call_from_thread(self._load_history_tables)
+        except BackendError as exc:
+            self.call_from_thread(self._set_status, f"Resume failed: {exc}")
+        except Exception as exc:
+            self.call_from_thread(self._set_status, f"Resume failed: {exc}")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import json
+from pathlib import Path
 import subprocess
 import time
 from typing import Any
@@ -126,6 +127,8 @@ class YtDlpBackend:
         player_client: str = "default",
         executable: str = "yt-dlp",
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        cookies_from_browser: str | None = None,
+        cookies_file: Path | str | None = None,
         runner: RunnerFn | None = None,
     ) -> None:
         if player_client not in VALID_PLAYER_CLIENTS:
@@ -136,6 +139,10 @@ class YtDlpBackend:
         self.player_client = player_client
         self.executable = executable
         self.timeout = timeout
+        self.cookies_from_browser = (
+            cookies_from_browser.strip() if cookies_from_browser else None
+        )
+        self.cookies_file = str(Path(cookies_file).expanduser()) if cookies_file else None
         self._runner = runner
         self.name = (
             "yt-dlp" if player_client == "default" else f"yt-dlp:{player_client}"
@@ -150,6 +157,10 @@ class YtDlpBackend:
         ]
         if self.player_client != "default":
             cmd.extend(["--extractor-args", f"youtube:player_client={self.player_client}"])
+        if self.cookies_from_browser:
+            cmd.extend(["--cookies-from-browser", self.cookies_from_browser])
+        elif self.cookies_file:
+            cmd.extend(["--cookies", self.cookies_file])
         cmd.append(url)
         return cmd
 

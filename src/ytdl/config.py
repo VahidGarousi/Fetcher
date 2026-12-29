@@ -33,6 +33,8 @@ class UserConfig:
     invidious_instances: tuple[str, ...] = ()
     race_timeout: float = 6.0
     no_race: bool = False
+    cookies_from_browser: str | None = None
+    cookies_file: str | None = None
 
     def to_registry_config(self) -> BackendRegistryConfig:
         return BackendRegistryConfig(
@@ -42,6 +44,8 @@ class UserConfig:
             piped_instances=self.piped_instances,
             invidious_instances=self.invidious_instances,
             api_timeout=self.race_timeout,
+            cookies_from_browser=self.cookies_from_browser,
+            cookies_file=self.cookies_file,
         )
 
     def with_overrides(
@@ -52,6 +56,8 @@ class UserConfig:
         mp3_bitrate: int | None = None,
         output_mode: OutputMode | None = None,
         no_race: bool | None = None,
+        cookies_from_browser: str | None = None,
+        cookies_file: str | None = None,
     ) -> UserConfig:
         updates: dict[str, object] = {}
         if output_dir is not None:
@@ -64,6 +70,10 @@ class UserConfig:
             updates["default_output_mode"] = output_mode
         if no_race is not None:
             updates["no_race"] = no_race
+        if cookies_from_browser is not None:
+            updates["cookies_from_browser"] = cookies_from_browser or None
+        if cookies_file is not None:
+            updates["cookies_file"] = cookies_file or None
         return replace(self, **updates)  # type: ignore[arg-type]
 
 
@@ -107,6 +117,14 @@ def load_config(path: Path | None = None) -> UserConfig:
         ),
         race_timeout=float(raw.get("race_timeout", defaults.race_timeout)),
         no_race=bool(raw.get("no_race", defaults.no_race)),
+        cookies_from_browser=(
+            str(raw["cookies_from_browser"]).strip()
+            if raw.get("cookies_from_browser")
+            else None
+        ),
+        cookies_file=(
+            str(raw["cookies_file"]).strip() if raw.get("cookies_file") else None
+        ),
     )
 
 
@@ -135,8 +153,12 @@ def save_config(config: UserConfig, path: Path | None = None) -> Path:
         f"invidious_instances = {_toml_list(config.invidious_instances)}",
         f"race_timeout = {config.race_timeout}",
         f"no_race = {'true' if config.no_race else 'false'}",
-        "",
     ]
+    if config.cookies_from_browser:
+        lines.append(f"cookies_from_browser = {_toml_str(config.cookies_from_browser)}")
+    if config.cookies_file:
+        lines.append(f"cookies_file = {_toml_str(config.cookies_file)}")
+    lines.append("")
     tmp = Path(f"{target}.tmp")
     tmp.write_text("\n".join(lines), encoding="utf-8")
     os.replace(tmp, target)

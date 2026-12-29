@@ -110,6 +110,8 @@ class BackendRegistryConfig:
     piped_instances: tuple[str, ...] = field(default_factory=tuple)
     invidious_instances: tuple[str, ...] = field(default_factory=tuple)
     api_timeout: float = 8.0
+    cookies_from_browser: str | None = None
+    cookies_file: str | None = None
 
 
 def build_backends(config: BackendRegistryConfig) -> list[BackendProvider]:
@@ -121,7 +123,13 @@ def build_backends(config: BackendRegistryConfig) -> list[BackendProvider]:
     backends: list[BackendProvider] = []
     if config.enable_ytdlp:
         for client_name in config.ytdlp_clients:
-            backends.append(YtDlpBackend(player_client=client_name))
+            backends.append(
+                YtDlpBackend(
+                    player_client=client_name,
+                    cookies_from_browser=config.cookies_from_browser,
+                    cookies_file=config.cookies_file,
+                )
+            )
     for base_url in config.cobalt_instances:
         if base_url.strip():
             backends.append(CobaltBackend(base_url, timeout=config.api_timeout))
