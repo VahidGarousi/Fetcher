@@ -13,9 +13,11 @@ from ytdl.config import (
     UserConfig,
     load_config,
     render_filename_stem,
+    resolve_download_stem,
     sanitize_filename,
     save_config,
 )
+from ytdl.paths import default_downloads_dir
 from ytdl.models import VideoInfo
 from ytdl.playlist import BatchItemResult, expand_playlist_url, is_playlist_url, run_batch
 
@@ -60,6 +62,22 @@ def test_filename_sanitization_and_template() -> None:
     assert "/" not in stem
     assert ":" not in stem
     assert stem.endswith("[abc123]")
+
+
+def test_default_output_dir_and_per_download_folder(tmp_path: Path) -> None:
+    assert UserConfig().output_dir == default_downloads_dir()
+    info = VideoInfo(
+        video_id="vid999",
+        title="My Course: Intro",
+        url="https://youtube.com/watch?v=vid999",
+        formats=(),
+        backend_name="yt-dlp",
+    )
+    stem = resolve_download_stem(tmp_path, "{title} [{id}]", info)
+    assert stem.parent.parent == tmp_path
+    assert stem.parent.name == "My Course_ Intro [vid999]"
+    assert stem.name == "My Course_ Intro [vid999]"
+    assert stem.parent.is_dir()
 
 
 def test_playlist_detection_expansion_and_range() -> None:

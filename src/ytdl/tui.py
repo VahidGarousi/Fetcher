@@ -40,7 +40,7 @@ from ytdl.auth import (
     validate_cookies_file,
 )
 from ytdl.backends import BackendProvider, build_backends
-from ytdl.config import UserConfig, load_config, render_filename_stem, save_config
+from ytdl.config import UserConfig, load_config, resolve_download_stem, save_config
 from ytdl.downloader import list_incomplete_states, resume_from_state
 from ytdl.errors import AuthRequiredError, BackendError
 from ytdl.history import HistoryStore
@@ -971,9 +971,7 @@ class YtdlApp(App[None]):
         if selected_video is None and mode == "merge":
             mode = "audio_only"
 
-        out_dir = self._config.output_dir
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stem = out_dir / render_filename_stem(self._config.filename_template, info)
+        stem = resolve_download_stem(self._config.output_dir, self._config.filename_template, info)
         metadata = MediaMetadata(title=info.title, artist=info.uploader, year=info.upload_year)
 
         video_path: Path | None = None

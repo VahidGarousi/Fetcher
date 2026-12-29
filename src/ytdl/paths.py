@@ -73,3 +73,17 @@ def ensure_dirs(paths: AppPaths) -> AppPaths:
     for directory in (paths.config_dir, paths.state_dir, paths.log_dir):
         directory.mkdir(parents=True, exist_ok=True)
     return paths
+
+
+def default_downloads_dir(
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> Path:
+    """Resolve the default user Downloads directory without creating it."""
+    environ = os.environ if env is None else env
+    base_home = Path.home() if home is None else Path(home)
+
+    explicit = _non_empty(environ, "XDG_DOWNLOAD_DIR")
+    if explicit is not None:
+        return Path(explicit).expanduser()
+    return base_home / "Downloads"

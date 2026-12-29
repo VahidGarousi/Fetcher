@@ -146,6 +146,28 @@ def test_pause_and_resume_from_exact_offset(tmp_path: Path) -> None:
         assert target.read_bytes() == payload
 
 
+def test_list_incomplete_states_discovers_per_video_subfolders(tmp_path: Path) -> None:
+    sub = tmp_path / "My Video [abc123]"
+    sub.mkdir()
+    target = sub / "My Video [abc123].video.mp4"
+    from ytdl.downloader import DownloadState
+
+    state = DownloadState(
+        stream_ref=_make_ref(1024),
+        target_path=target,
+        part_path=part_path_for(target),
+        current_url="https://example.com/video.mp4",
+        total_size=1024,
+        downloaded_bytes=256,
+        status="paused",
+    )
+    state.save(state_path_for(target))
+
+    found = list_incomplete_states(tmp_path)
+    assert len(found) == 1
+    assert found[0][0] == state_path_for(target)
+
+
 def test_expired_url_403_refreshes_and_resumes(tmp_path: Path) -> None:
     payload = b"Z" * 30000
     routes = {

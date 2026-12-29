@@ -25,7 +25,7 @@ from ytdl.auth import (
     validate_cookies_file,
 )
 from ytdl.backends import BackendProvider, build_backends
-from ytdl.config import UserConfig, load_config, render_filename_stem, save_config
+from ytdl.config import UserConfig, load_config, resolve_download_stem, save_config
 from ytdl.doctor import has_required_failures, run_doctor
 from ytdl.downloader import list_incomplete_states, resume_from_state
 from ytdl.errors import AuthRequiredError
@@ -176,6 +176,7 @@ class DownloadJob:
             "message": self.message,
             "winner": self.winner,
             "outputs": self.outputs,
+            "output_dir": str(Path(self.outputs[0]).parent) if self.outputs else "",
             "error": self.error,
             "video": self.video.to_dict(),
             "audio": self.audio.to_dict(),
@@ -351,9 +352,7 @@ class WebStudioState:
         mp3_bitrate: int,
     ) -> None:
         cfg = self.config
-        out_dir = cfg.output_dir
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stem = out_dir / render_filename_stem(cfg.filename_template, info)
+        stem = resolve_download_stem(cfg.output_dir, cfg.filename_template, info)
         metadata = MediaMetadata(title=info.title, artist=info.uploader, year=info.upload_year)
         has_embedded_sound = selected_video is not None and selected_video.kind == "progressive"
         started = time.monotonic()
@@ -535,7 +534,13 @@ class WebStudioState:
             with self._lock:
                 job.status = "completed"
                 job.outputs = [str(p) for p in outputs]
-                job.message = f"Saved {', '.join(p.name for p in outputs)}"
+                labels = []
+                for p in outputs:
+                    try:
+                        labels.append(str(p.relative_to(cfg.output_dir)))
+                    except ValueError:
+                        labels.append(p.name)
+                job.message = f"Saved {', '.join(labels)}"
         except Exception as exc:
             with self._lock:
                 job.status = "failed"

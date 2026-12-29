@@ -10,7 +10,7 @@ import tomllib
 
 from ytdl.backends.registry import BackendRegistryConfig
 from ytdl.models import VideoInfo
-from ytdl.paths import resolve_paths
+from ytdl.paths import default_downloads_dir, resolve_paths
 from ytdl.picker import OutputMode
 
 CONFIG_FILENAME = "config.toml"
@@ -22,7 +22,7 @@ _WHITESPACE_RE = re.compile(r"\s+")
 class UserConfig:
     """User preferences loaded from ``<config_dir>/config.toml``."""
 
-    output_dir: Path = field(default_factory=lambda: Path.cwd())
+    output_dir: Path = field(default_factory=default_downloads_dir)
     filename_template: str = "{title} [{id}]"
     default_quality: str = "best"
     default_mp3_bitrate: int = 192
@@ -187,3 +187,11 @@ def render_filename_stem(template: str, info: VideoInfo) -> str:
     except (KeyError, ValueError):
         rendered = f"{mapping['title']} [{mapping['id']}]"
     return sanitize_filename(rendered)
+
+
+def resolve_download_stem(output_dir: Path, template: str, info: VideoInfo) -> Path:
+    """Return ``<output_dir>/<name>/<name>`` so each download lives in its own folder."""
+    name = render_filename_stem(template, info)
+    folder = Path(output_dir) / name
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / name

@@ -972,7 +972,7 @@ _INDEX_HTML = r"""<!doctype html>
         const actions = j.status === "downloading"
           ? `<button class="btn" onclick="pauseJob('${esc(j.job_id)}')">Pause</button>`
           : (j.status === "completed"
-              ? '<button class="btn" onclick="openFolder()">Open Folder</button>'
+              ? `<button class="btn" data-folder="${esc(j.output_dir || "")}" onclick="openFolder(this.dataset.folder)">Open Folder</button>`
               : (j.status === "paused" || j.status === "failed"
                   ? `<button class="btn btn-primary" onclick="switchTab('history')">Resume in History</button>`
                   : ""));
@@ -994,8 +994,9 @@ _INDEX_HTML = r"""<!doctype html>
       }
     }
 
-    async function openFolder() {
-      await api("/api/open-folder", { method: "POST", body: "{}" });
+    async function openFolder(folderPath) {
+      const payload = folderPath ? { path: folderPath } : {};
+      await api("/api/open-folder", { method: "POST", body: JSON.stringify(payload) });
     }
 
     $("url-input").addEventListener("keydown", (e) => { if (e.key === "Enter") fetchFormats(); });

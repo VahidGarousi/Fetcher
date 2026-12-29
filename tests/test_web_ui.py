@@ -213,6 +213,12 @@ def test_fetch_and_progressive_download_skips_separate_audio(tmp_path: Path) -> 
         assert job["status"] == "completed"
         assert downloaded_ids == ["18"]
         assert job["audio"]["status"] == "included"
+        expected_dir = tmp_path / "Web Studio Demo [web12345678]"
+        expected_file = expected_dir / "Web Studio Demo [web12345678].mp4"
+        assert expected_file.exists()
+        assert job["output_dir"] == str(expected_dir)
+        assert job["outputs"] == [str(expected_file)]
+        assert "Web Studio Demo [web12345678]/Web Studio Demo [web12345678].mp4" in job["message"]
     finally:
         server.shutdown()
         server.server_close()
