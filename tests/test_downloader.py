@@ -44,17 +44,22 @@ def _range_server(routes: dict[str, dict[str, object]]) -> Iterator[tuple[str, l
             seen_ranges.append(range_header)
 
             if range_header and not ignore_range and range_header.startswith("bytes="):
-                start_str = range_header[6:].split("-")[0]
-                start = int(start_str)
+                bounds = range_header[6:].split("-", 1)
+                start = int(bounds[0])
+                end = (
+                    min(int(bounds[1]), len(payload) - 1)
+                    if len(bounds) > 1 and bounds[1].strip().isdigit()
+                    else len(payload) - 1
+                )
                 if start >= len(payload):
                     self.send_response(416)
                     self.send_header("Content-Range", f"bytes */{len(payload)}")
                     self.end_headers()
                     return
-                chunk = payload[start:]
+                chunk = payload[start : end + 1]
                 self.send_response(206)
                 self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Content-Range", f"bytes {start}-{len(payload) - 1}/{len(payload)}")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
                 self.send_header("Content-Length", str(len(chunk)))
                 self.send_header("ETag", etag)
                 self.end_headers()
@@ -137,7 +142,7 @@ def test_pause_and_resume_from_exact_offset(tmp_path: Path) -> None:
         resumed = resume_from_state(incomplete[0][0], downloader=downloader)
         assert resumed.status == "completed"
         assert resumed.resumed_from == 16384
-        assert seen_ranges[-1] == "bytes=16384-"
+        assert seen_ranges[-1] is not None and seen_ranges[-1].startswith("bytes=16384-")
         assert target.read_bytes() == payload
 
 
@@ -183,7 +188,7 @@ def test_expired_url_403_refreshes_and_resumes(tmp_path: Path) -> None:
     assert result.status == "completed"
     assert result.refreshed_url is True
     assert result.restarted_from_zero is False
-    assert seen_ranges[-1] == "bytes=10000-"
+    assert seen_ranges[-1] is not None and seen_ranges[-1].startswith("bytes=10000-")
     assert target.read_bytes() == payload
 
 
@@ -217,6 +222,27 @@ def test_remote_etag_mismatch_restarts_safely(tmp_path: Path) -> None:
     assert target.read_bytes() == payload
 
 
+def test_chunked_range_requests_loop_and_reassemble(tmp_path: Path) -> None:
+    payload = bytes(range(256)) * 100  # 25,600 bytes
+    with _range_server({"/file": {"body": payload}}) as (base, seen_ranges):
+        target = tmp_path / "chunked.bin"
+        result = ResumableDownloader(
+            chunk_size=4096, range_request_bytes=10000
+        ).download(
+            url=f"{base}/file",
+            target_path=target,
+            stream_ref=_make_ref(len(payload)),
+        )
+
+    assert result.status == "completed"
+    assert target.read_bytes() == payload
+    assert seen_ranges == [
+        "bytes=0-9999",
+        "bytes=10000-19999",
+        "bytes=20000-25599",
+    ]
+
+
 def test_server_ignoring_range_header_does_not_corrupt_file(tmp_path: Path) -> None:
     payload = b"12345678" * 3000
     with _range_server({"/file": {"body": payload, "ignore_range": True}}) as (base, _):
@@ -245,3 +271,24 @@ def test_server_ignoring_range_header_does_not_corrupt_file(tmp_path: Path) -> N
     assert result.status == "completed"
     assert result.restarted_from_zero is True
     assert target.read_bytes() == payload
+
+
+def test_chunked_range_requests_loop_and_reassemble(tmp_path: Path) -> None:
+    payload = bytes(range(256)) * 100  # 25,600 bytes
+    with _range_server({"/file": {"body": payload}}) as (base, seen_ranges):
+        target = tmp_path / "chunked.bin"
+        result = ResumableDownloader(
+            chunk_size=4096, range_request_bytes=10000
+        ).download(
+            url=f"{base}/file",
+            target_path=target,
+            stream_ref=_make_ref(len(payload)),
+        )
+
+    assert result.status == "completed"
+    assert target.read_bytes() == payload
+    assert seen_ranges == [
+        "bytes=0-9999",
+        "bytes=10000-19999",
+        "bytes=20000-25599",
+    ]
