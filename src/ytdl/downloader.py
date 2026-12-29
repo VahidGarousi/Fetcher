@@ -1,0 +1,406 @@
+"""Resumable HTTP Range downloader with sidecar state and expired URL refresh."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+from typing import Literal
+
+import httpx
+
+from ytdl.errors import ExpiredUrlError, NetworkTimeoutError
+from ytdl.models import ResolvedStream, StreamRef
+
+DownloadStatus = Literal["in_progress", "paused", "completed", "failed"]
+ProgressCallback = Callable[[int, int | None], None]
+UrlRefreshFn = Callable[[StreamRef], ResolvedStream]
+
+DEFAULT_CHUNK_SIZE = 64 * 1024
+_CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$", re.IGNORECASE)
+
+
+def part_path_for(target_path: Path) -> Path:
+    return Path(f"{target_path}.part")
+
+
+def state_path_for(target_path: Path) -> Path:
+    return Path(f"{target_path}.ytdl.json")
+
+
+def _parse_content_range_total(header_value: str | None) -> int | None:
+    if not header_value:
+        return None
+    match = _CONTENT_RANGE_RE.match(header_value.strip())
+    if not match:
+        return None
+    total = match.group(3)
+    return int(total) if total.isdigit() else None
+
+
+def _parse_content_length(header_value: str | None) -> int | None:
+    if header_value and header_value.strip().isdigit():
+        return int(header_value.strip())
+    return None
+
+
+@dataclass
+class DownloadState:
+    """Persistent sidecar state tracking an in-progress or paused download."""
+
+    target_path: Path
+    part_path: Path
+    stream_ref: StreamRef
+    current_url: str
+    total_size: int | None = None
+    downloaded_bytes: int = 0
+    etag: str | None = None
+    status: DownloadStatus = "in_progress"
+    headers: dict[str, str] | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "target_path": str(self.target_path),
+            "part_path": str(self.part_path),
+            "stream_ref": self.stream_ref.to_dict(),
+            "current_url": self.current_url,
+            "total_size": self.total_size,
+            "downloaded_bytes": self.downloaded_bytes,
+            "etag": self.etag,
+            "status": self.status,
+            "headers": self.headers or {},
+        }
+
+    def save(self, path: Path | None = None) -> Path:
+        out_path = state_path_for(self.target_path) if path is None else path
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = Path(f"{out_path}.tmp")
+        tmp_path.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+        os.replace(tmp_path, out_path)
+        return out_path
+
+    @classmethod
+    def load(cls, path: Path) -> DownloadState:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return cls(
+            target_path=Path(raw["target_path"]),
+            part_path=Path(raw["part_path"]),
+            stream_ref=StreamRef.from_dict(raw["stream_ref"]),
+            current_url=str(raw["current_url"]),
+            total_size=int(raw["total_size"]) if raw.get("total_size") is not None else None,
+            downloaded_bytes=int(raw.get("downloaded_bytes", 0)),
+            etag=str(raw["etag"]) if raw.get("etag") is not None else None,
+            status=str(raw.get("status", "paused")),  # type: ignore[arg-type]
+            headers=dict(raw.get("headers") or {}),
+        )
+
+
+@dataclass(frozen=True)
+class DownloadResult:
+    """Summary returned after a download finishes or pauses."""
+
+    target_path: Path
+    bytes_downloaded: int
+    total_size: int | None
+    resumed_from: int
+    refreshed_url: bool
+    restarted_from_zero: bool
+    status: DownloadStatus
+
+
+def list_incomplete_states(directory: Path) -> list[tuple[Path, DownloadState]]:
+    """Discover all incomplete ``.ytdl.json`` sidecar files under ``directory``."""
+    if not directory.exists():
+        return []
+    found: list[tuple[Path, DownloadState]] = []
+    for candidate in sorted(directory.glob("*.ytdl.json")):
+        try:
+            state = DownloadState.load(candidate)
+        except (OSError, ValueError, KeyError, json.JSONDecodeError):
+            continue
+        if state.status != "completed":
+            found.append((candidate, state))
+    return found
+
+
+class ResumableDownloader:
+    """Downloads a single stream with HTTP Range resume and expired URL refresh."""
+
+    def __init__(
+        self,
+        *,
+        chunk_size: int = DEFAULT_CHUNK_SIZE,
+        timeout: float = 30.0,
+        max_url_refreshes: int = 2,
+        client: httpx.Client | None = None,
+    ) -> None:
+        self.chunk_size = chunk_size
+        self.timeout = timeout
+        self.max_url_refreshes = max_url_refreshes
+        self._external_client = client
+
+    def download(
+        self,
+        *,
+        url: str,
+        target_path: Path,
+        stream_ref: StreamRef,
+        headers: dict[str, str] | None = None,
+        refresh_fn: UrlRefreshFn | None = None,
+        progress_cb: ProgressCallback | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> DownloadResult:
+        """Download ``url`` into ``target_path``, resuming from existing ``.part`` state."""
+        target_path = Path(target_path)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        part_path = part_path_for(target_path)
+        state_path = state_path_for(target_path)
+
+        state = self._load_or_init_state(
+            target_path=target_path,
+            part_path=part_path,
+            state_path=state_path,
+            url=url,
+            stream_ref=stream_ref,
+            headers=headers or {},
+        )
+        resumed_from = state.downloaded_bytes
+        refreshed_url = False
+        restarted_from_zero = False
+        refreshes_used = 0
+
+        owns_client = self._external_client is None
+        client = (
+            httpx.Client(follow_redirects=True, timeout=self.timeout)
+            if owns_client
+            else self._external_client
+        )
+        assert client is not None
+
+        try:
+            while True:
+                req_headers = dict(state.headers or {})
+                offset = part_path.stat().st_size if part_path.exists() else 0
+                state.downloaded_bytes = offset
+                if offset > 0:
+                    req_headers["Range"] = f"bytes={offset}-"
+
+                try:
+                    with client.stream("GET", state.current_url, headers=req_headers) as response:
+                        if response.status_code in (403, 410):
+                            if refresh_fn is not None and refreshes_used < self.max_url_refreshes:
+                                refreshed = refresh_fn(stream_ref)
+                                state.current_url = refreshed.url
+                                state.headers = dict(refreshed.headers)
+                                refreshes_used += 1
+                                refreshed_url = True
+                                state.save(state_path)
+                                continue
+                            state.status = "failed"
+                            state.save(state_path)
+                            raise ExpiredUrlError(
+                                f"Stream URL expired (HTTP {response.status_code}) for {target_path.name}",
+                                backend=stream_ref.backend_name,
+                            )
+
+                        if response.status_code == 416:
+                            total = _parse_content_range_total(response.headers.get("Content-Range"))
+                            if total is not None and offset == total:
+                                return self._finalize(
+                                    state=state,
+                                    state_path=state_path,
+                                    total_size=total,
+                                    resumed_from=resumed_from,
+                                    refreshed_url=refreshed_url,
+                                    restarted_from_zero=restarted_from_zero,
+                                )
+                            if offset > 0:
+                                part_path.unlink(missing_ok=True)
+                                state.downloaded_bytes = 0
+                                state.etag = None
+                                restarted_from_zero = True
+                                state.save(state_path)
+                                continue
+                            response.raise_for_status()
+
+                        response.raise_for_status()
+
+                        remote_etag = response.headers.get("ETag")
+                        if response.status_code == 206 and offset > 0:
+                            remote_total = _parse_content_range_total(
+                                response.headers.get("Content-Range")
+                            )
+                            etag_mismatch = (
+                                state.etag is not None
+                                and remote_etag is not None
+                                and state.etag != remote_etag
+                            )
+                            size_mismatch = (
+                                state.total_size is not None
+                                and remote_total is not None
+                                and state.total_size != remote_total
+                            )
+                            if etag_mismatch or size_mismatch:
+                                part_path.unlink(missing_ok=True)
+                                state.downloaded_bytes = 0
+                                state.total_size = None
+                                state.etag = None
+                                restarted_from_zero = True
+                                state.save(state_path)
+                                continue
+                            mode = "ab"
+                            total_size = remote_total or state.total_size
+                        else:
+                            # Server sent 200 OK (either fresh download or ignored Range header).
+                            if offset > 0:
+                                restarted_from_zero = True
+                            mode = "wb"
+                            offset = 0
+                            total_size = _parse_content_length(response.headers.get("Content-Length"))
+
+                        state.total_size = total_size
+                        state.etag = remote_etag or state.etag
+                        state.status = "in_progress"
+                        state.downloaded_bytes = offset
+                        state.save(state_path)
+
+                        written = offset
+                        try:
+                            with part_path.open(mode) as handle:
+                                for chunk in response.iter_bytes(chunk_size=self.chunk_size):
+                                    if not chunk:
+                                        continue
+                                    handle.write(chunk)
+                                    written += len(chunk)
+                                    state.downloaded_bytes = written
+                                    if progress_cb is not None:
+                                        progress_cb(written, total_size)
+                                    if should_stop is not None and should_stop():
+                                        handle.flush()
+                                        state.status = "paused"
+                                        state.save(state_path)
+                                        return DownloadResult(
+                                            target_path=target_path,
+                                            bytes_downloaded=written,
+                                            total_size=total_size,
+                                            resumed_from=resumed_from,
+                                            refreshed_url=refreshed_url,
+                                            restarted_from_zero=restarted_from_zero,
+                                            status="paused",
+                                        )
+                                handle.flush()
+                        except KeyboardInterrupt:
+                            state.status = "paused"
+                            state.save(state_path)
+                            return DownloadResult(
+                                target_path=target_path,
+                                bytes_downloaded=written,
+                                total_size=total_size,
+                                resumed_from=resumed_from,
+                                refreshed_url=refreshed_url,
+                                restarted_from_zero=restarted_from_zero,
+                                status="paused",
+                            )
+
+                        return self._finalize(
+                            state=state,
+                            state_path=state_path,
+                            total_size=total_size or written,
+                            resumed_from=resumed_from,
+                            refreshed_url=refreshed_url,
+                            restarted_from_zero=restarted_from_zero,
+                        )
+                except httpx.TimeoutException as exc:
+                    state.status = "paused"
+                    state.save(state_path)
+                    raise NetworkTimeoutError(
+                        f"Download timed out for {target_path.name}: {exc}",
+                        backend=stream_ref.backend_name,
+                    ) from exc
+        finally:
+            if owns_client:
+                client.close()
+
+    def _load_or_init_state(
+        self,
+        *,
+        target_path: Path,
+        part_path: Path,
+        state_path: Path,
+        url: str,
+        stream_ref: StreamRef,
+        headers: dict[str, str],
+    ) -> DownloadState:
+        if state_path.exists() and part_path.exists():
+            existing = DownloadState.load(state_path)
+            if (
+                existing.stream_ref.source_url == stream_ref.source_url
+                and existing.stream_ref.format_id == stream_ref.format_id
+            ):
+                existing.downloaded_bytes = part_path.stat().st_size
+                # Prefer the newly provided URL/headers when caller refreshed them.
+                if url:
+                    existing.current_url = url
+                if headers:
+                    existing.headers = dict(headers)
+                return existing
+        return DownloadState(
+            target_path=target_path,
+            part_path=part_path,
+            stream_ref=stream_ref,
+            current_url=url,
+            total_size=stream_ref.filesize,
+            downloaded_bytes=0,
+            etag=None,
+            status="in_progress",
+            headers=dict(headers),
+        )
+
+    @staticmethod
+    def _finalize(
+        *,
+        state: DownloadState,
+        state_path: Path,
+        total_size: int | None,
+        resumed_from: int,
+        refreshed_url: bool,
+        restarted_from_zero: bool,
+    ) -> DownloadResult:
+        final_bytes = state.part_path.stat().st_size
+        os.replace(state.part_path, state.target_path)
+        state.status = "completed"
+        state.downloaded_bytes = final_bytes
+        state.total_size = total_size
+        state_path.unlink(missing_ok=True)
+        return DownloadResult(
+            target_path=state.target_path,
+            bytes_downloaded=final_bytes,
+            total_size=total_size,
+            resumed_from=resumed_from,
+            refreshed_url=refreshed_url,
+            restarted_from_zero=restarted_from_zero,
+            status="completed",
+        )
+
+
+def resume_from_state(
+    state_path: Path,
+    *,
+    downloader: ResumableDownloader | None = None,
+    refresh_fn: UrlRefreshFn | None = None,
+    progress_cb: ProgressCallback | None = None,
+) -> DownloadResult:
+    """Resume an incomplete download directly from its ``.ytdl.json`` sidecar file."""
+    state = DownloadState.load(state_path)
+    engine = ResumableDownloader() if downloader is None else downloader
+    return engine.download(
+        url=state.current_url,
+        target_path=state.target_path,
+        stream_ref=state.stream_ref,
+        headers=state.headers,
+        refresh_fn=refresh_fn,
+        progress_cb=progress_cb,
+    )

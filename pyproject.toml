@@ -9,6 +9,7 @@ description = "Resumable terminal CLI for YouTube video and MP3 downloads with m
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "httpx>=0.29.0",
     "rich>=13.7",
     "typer>=0.12",
 ]
