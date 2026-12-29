@@ -117,7 +117,13 @@ def list_incomplete_states(directory: Path) -> list[tuple[Path, DownloadState]]:
     if not directory.exists():
         return []
     found: list[tuple[Path, DownloadState]] = []
-    for candidate in sorted(directory.glob("*.ytdl.json")):
+    candidates = sorted(
+        {
+            *directory.glob("*.ytdl.json"),
+            *directory.glob("*/*.ytdl.json"),
+        }
+    )
+    for candidate in candidates:
         try:
             state = DownloadState.load(candidate)
         except (OSError, ValueError, KeyError, json.JSONDecodeError):

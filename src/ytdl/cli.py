@@ -35,7 +35,7 @@ from ytdl.config import (
     UserConfig,
     config_file_path,
     load_config,
-    render_filename_stem,
+    resolve_download_stem,
     save_config,
 )
 from ytdl.doctor import ToolCheckResult, has_required_failures, run_doctor
@@ -268,9 +268,7 @@ def _download_single_url(
             mp3_bitrate_kbps=bitrate_override or config.default_mp3_bitrate,
         )
 
-    output_dir = config.output_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
-    stem = output_dir / render_filename_stem(config.filename_template, info)
+    stem = resolve_download_stem(config.output_dir, config.filename_template, info)
     metadata = MediaMetadata(title=info.title, artist=info.uploader, year=info.upload_year)
 
     video_path: Path | None = None

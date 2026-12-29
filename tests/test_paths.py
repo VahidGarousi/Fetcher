@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ytdl.paths import ensure_dirs, resolve_paths
+from ytdl.paths import default_downloads_dir, ensure_dirs, resolve_paths
 
 
 def test_default_posix_paths(tmp_path: Path) -> None:
@@ -72,3 +72,12 @@ def test_ensure_dirs_creates_and_is_idempotent(tmp_path: Path) -> None:
     assert paths.config_dir.is_dir()
     assert paths.state_dir.is_dir()
     assert paths.log_dir.is_dir()
+
+
+def test_default_downloads_dir(tmp_path: Path) -> None:
+    assert default_downloads_dir(env={}, home=tmp_path) == tmp_path / "Downloads"
+    custom = tmp_path / "Videos"
+    assert default_downloads_dir(env={"XDG_DOWNLOAD_DIR": str(custom)}, home=tmp_path) == custom
+    assert default_downloads_dir(env={"XDG_DOWNLOAD_DIR": "  "}, home=tmp_path) == (
+        tmp_path / "Downloads"
+    )
