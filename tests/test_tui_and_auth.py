@@ -180,23 +180,77 @@ def test_tui_auth_required_opens_auth_modal(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
-def test_tui_responsive_compact_mode_and_scrollability(tmp_path: Path) -> None:
+def test_tui_responsive_narrow_mode_and_non_collapsing_pickers(tmp_path: Path) -> None:
     from textual.containers import VerticalScroll
 
     async def _run() -> None:
-        app = YtdlApp(config=UserConfig(output_dir=tmp_path))
-        async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.pause(0.1)
-            assert app.screen.has_class("compact") is True
-            scroll = app.query_one("#download-scroll", VerticalScroll)
-            assert scroll.allow_vertical_scroll is True
-            assert app.query_one("#download-btn", Button) is not None
-            assert app.query_one("#progress-card") is not None
+        for size in ((80, 24), (100, 28), (120, 32), (180, 28), (180, 45), (220, 40)):
+            app = YtdlApp(
+                config=UserConfig(output_dir=tmp_path, no_race=True),
+                backends_factory=lambda _: [_StubBackend(info=_sample_video())],
+            )
+            async with app.run_test(size=size) as pilot:
+                app.query_one("#url-input", Input).value = "https://youtu.be/demo1234567"
+                await pilot.click("#fetch-btn")
+                await pilot.pause(0.2)
+                expected_narrow = size[0] < 92
+                assert app.screen.has_class("narrow") is expected_narrow, f"size={size}"
+                scroll = app.query_one("#download-scroll", VerticalScroll)
+                if size == (80, 24):
+                    assert scroll.allow_vertical_scroll is True
+                else:
+                    assert scroll.styles.overflow_y == "auto"
+                vlist = app.query_one("#video-list", OptionList)
+                alist = app.query_one("#audio-list", OptionList)
+                assert vlist.size.height >= 4, f"vlist collapsed at {size}: {vlist.size}"
+                assert alist.size.height >= 4, f"alist collapsed at {size}: {alist.size}"
 
-        wide_app = YtdlApp(config=UserConfig(output_dir=tmp_path))
-        async with wide_app.run_test(size=(120, 36)) as pilot:
-            await pilot.pause(0.1)
-            assert wide_app.screen.has_class("compact") is False
+    asyncio.run(_run())
+
+
+def test_tui_resize_from_narrow_to_fullscreen_keeps_rows_visible(tmp_path: Path) -> None:
+    async def _run() -> None:
+        app = YtdlApp(
+            config=UserConfig(output_dir=tmp_path, no_race=True),
+            backends_factory=lambda _: [_StubBackend(info=_sample_video())],
+        )
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.query_one("#url-input", Input).value = "https://youtu.be/demo1234567"
+            await pilot.click("#fetch-btn")
+            await pilot.pause(0.2)
+            assert app.screen.has_class("narrow") is True
+            await pilot.resize_terminal(180, 45)
+            await pilot.pause(0.2)
+            assert app.screen.has_class("narrow") is False
+            assert app.query_one("#video-list", OptionList).size.height >= 10
+            assert app.query_one("#audio-list", OptionList).size.height >= 10
+
+    asyncio.run(_run())
+
+
+def test_tui_shows_shimmer_while_fetching_then_replaces_with_data(tmp_path: Path) -> None:
+    import time
+
+    class _SlowBackend(_StubBackend):
+        def resolve(self, url: str) -> VideoInfo:
+            time.sleep(0.5)
+            return super().resolve(url)
+
+    async def _run() -> None:
+        app = YtdlApp(
+            config=UserConfig(output_dir=tmp_path, no_race=True),
+            backends_factory=lambda _: [_SlowBackend(info=_sample_video())],
+        )
+        async with app.run_test(size=(120, 32)) as pilot:
+            app.query_one("#url-input", Input).value = "https://youtu.be/demo1234567"
+            await pilot.click("#fetch-btn")
+            await pilot.pause(0.2)
+            assert "Fetching" in str(app.query_one("#video-meta", Static).render())
+            assert "loading video formats" in str(
+                app.query_one("#video-list", OptionList).get_option_at_index(0).prompt
+            )
+            await pilot.pause(0.6)
+            assert "Studio Demo" in str(app.query_one("#video-meta", Static).render())
 
     asyncio.run(_run())
 
