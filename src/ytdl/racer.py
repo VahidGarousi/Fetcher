@@ -199,6 +199,7 @@ def download_with_fallback(
     *,
     downloader: ResumableDownloader | None = None,
     race_report: RaceReport | None = None,
+    prefetched_stream: ResolvedStream | None = None,
     on_fallback: FallbackCallback | None = None,
     progress_cb: ProgressCallback | None = None,
     measure_throughput: bool = True,
@@ -206,19 +207,30 @@ def download_with_fallback(
 ) -> tuple[DownloadResult, str]:
     """Download using the top-ranked backend and fail over on mid-transfer errors.
 
+    When ``prefetched_stream`` is provided and only a single backend is configured
+    (or ``race_report`` is skipped), downloads start immediately without re-running
+    ``yt-dlp`` extraction.
+
     Returns ``(DownloadResult, winning_backend_name)``.
     """
-    report = (
-        race_backends(
+    if race_report is not None:
+        report = race_report
+    elif prefetched_stream is not None and len(backends) <= 1:
+        prefetched_probe = ProbeResult(
+            backend_name=prefetched_stream.backend_name,
+            available=True,
+            supports_range=True,
+            resolved_stream=prefetched_stream,
+        )
+        report = RaceReport(results=(prefetched_probe,), winner=prefetched_probe)
+    else:
+        report = race_backends(
             backends,
             url,
             stream_ref=stream_ref,
             timeout=timeout,
             measure_throughput=measure_throughput,
         )
-        if race_report is None
-        else race_report
-    )
     candidates = report.available_results
     if not candidates:
         reasons = "; ".join(f"{r.backend_name}: {r.error or 'unavailable'}" for r in report.results)

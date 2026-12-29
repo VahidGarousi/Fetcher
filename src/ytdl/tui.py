@@ -45,7 +45,7 @@ from ytdl.downloader import list_incomplete_states, resume_from_state
 from ytdl.errors import AuthRequiredError, BackendError
 from ytdl.history import HistoryStore
 from ytdl.media import MediaMetadata, process_outputs
-from ytdl.models import MediaFormat, VideoInfo
+from ytdl.models import MediaFormat, ResolvedStream, VideoInfo
 from ytdl.paths import resolve_paths
 from ytdl.picker import (
     OutputMode,
@@ -994,11 +994,20 @@ class YtdlApp(App[None]):
                     if selected_video.kind == "progressive"
                     else Path(f"{stem}.video.{selected_video.ext}")
                 )
+                prefetched = ResolvedStream(
+                    url=selected_video.url,
+                    backend_name=selected_video.backend_name,
+                    format_id=selected_video.format_id,
+                    ext=selected_video.ext,
+                    filesize=selected_video.filesize,
+                    headers=dict(selected_video.http_headers),
+                )
                 res, used = download_with_fallback(
                     self._backends,
                     info.url,
                     target,
                     ref,
+                    prefetched_stream=prefetched,
                     measure_throughput=not self._config.no_race,
                     timeout=self._config.race_timeout,
                     on_fallback=lambda f, n, e: self.call_from_thread(
@@ -1014,11 +1023,20 @@ class YtdlApp(App[None]):
                 assert selected_audio is not None and selected_audio.fmt is not None
                 ref = selected_audio.fmt.to_stream_ref(info.url)
                 target = Path(f"{stem}.audio.{selected_audio.fmt.ext}")
+                prefetched = ResolvedStream(
+                    url=selected_audio.fmt.url,
+                    backend_name=selected_audio.fmt.backend_name,
+                    format_id=selected_audio.fmt.format_id,
+                    ext=selected_audio.fmt.ext,
+                    filesize=selected_audio.fmt.filesize,
+                    headers=dict(selected_audio.fmt.http_headers),
+                )
                 res, used = download_with_fallback(
                     self._backends,
                     info.url,
                     target,
                     ref,
+                    prefetched_stream=prefetched,
                     measure_throughput=not self._config.no_race,
                     timeout=self._config.race_timeout,
                     on_fallback=lambda f, n, e: self.call_from_thread(

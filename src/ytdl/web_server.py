@@ -31,7 +31,7 @@ from ytdl.downloader import list_incomplete_states, resume_from_state
 from ytdl.errors import AuthRequiredError
 from ytdl.history import HistoryStore
 from ytdl.media import MediaMetadata, process_outputs
-from ytdl.models import MediaFormat, VideoInfo
+from ytdl.models import MediaFormat, ResolvedStream, VideoInfo
 from ytdl.paths import resolve_paths
 from ytdl.picker import OutputMode
 from ytdl.racer import download_with_fallback, race_backends
@@ -102,6 +102,7 @@ def _serialize_format(fmt: MediaFormat) -> dict[str, object]:
         "abr_kbps": fmt.abr_kbps,
         "filesize": fmt.filesize,
         "language": fmt.language,
+        "is_drc": fmt.format_id.endswith("-drc"),
     }
 
 
@@ -382,11 +383,20 @@ class WebStudioState:
                     job.video.status = "downloading"
                     job.video.total = selected_video.filesize
                     job.video.backend = job.winner
+                prefetched = ResolvedStream(
+                    url=selected_video.url,
+                    backend_name=selected_video.backend_name,
+                    format_id=selected_video.format_id,
+                    ext=selected_video.ext,
+                    filesize=selected_video.filesize,
+                    headers=dict(selected_video.http_headers),
+                )
                 res, used = self._download_runner(
                     backends,
                     info.url,
                     target,
                     ref,
+                    prefetched_stream=prefetched,
                     measure_throughput=not cfg.no_race,
                     timeout=cfg.race_timeout,
                     on_fallback=lambda f, n, e: self._set_job_msg(
@@ -409,11 +419,20 @@ class WebStudioState:
                     job.audio.status = "downloading"
                     job.audio.total = selected_audio.filesize
                     job.audio.backend = job.winner
+                prefetched = ResolvedStream(
+                    url=selected_audio.url,
+                    backend_name=selected_audio.backend_name,
+                    format_id=selected_audio.format_id,
+                    ext=selected_audio.ext,
+                    filesize=selected_audio.filesize,
+                    headers=dict(selected_audio.http_headers),
+                )
                 res, used = self._download_runner(
                     backends,
                     info.url,
                     target,
                     ref,
+                    prefetched_stream=prefetched,
                     measure_throughput=not cfg.no_race,
                     timeout=cfg.race_timeout,
                     on_fallback=lambda f, n, e: self._set_job_msg(

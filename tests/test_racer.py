@@ -211,3 +211,56 @@ def test_download_with_fallback_raises_when_all_unavailable(tmp_path: Path) -> N
             ref,
             measure_throughput=False,
         )
+
+
+def test_prefetched_stream_skips_reprobing_single_backend(tmp_path: Path) -> None:
+    payload = b"DIRECT-PREFETCHED-STREAM"
+
+    class _NoProbeBackend:
+        name = "yt-dlp"
+
+        def resolve(self, url: str) -> VideoInfo:
+            raise AssertionError("Should not re-resolve")
+
+        def get_stream_url(self, url: str, format_id: str) -> ResolvedStream:
+            raise AssertionError("Should not re-fetch URL")
+
+        def probe(self, url: str, stream_ref: StreamRef | None = None) -> ProbeResult:
+            raise AssertionError("Should skip probe when prefetched_stream is provided")
+
+    prefetched = ResolvedStream(
+        url="https://cdn.example/direct",
+        backend_name="yt-dlp",
+        format_id="137",
+        ext="mp4",
+        filesize=len(payload),
+    )
+    ref = StreamRef(
+        source_url="https://youtube.com/watch?v=test",
+        format_id="137",
+        backend_name="yt-dlp",
+        ext="mp4",
+        kind="video",
+        filesize=len(payload),
+    )
+    downloader = ResumableDownloader(
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(
+                    200, content=payload, headers={"Content-Length": str(len(payload))}
+                )
+            )
+        )
+    )
+    target = tmp_path / "direct.mp4"
+    res, used = download_with_fallback(
+        [_NoProbeBackend()],
+        ref.source_url,
+        target,
+        ref,
+        downloader=downloader,
+        prefetched_stream=prefetched,
+    )
+    assert res.status == "completed"
+    assert used == "yt-dlp"
+    assert target.read_bytes() == payload
