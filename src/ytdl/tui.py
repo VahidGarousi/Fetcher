@@ -1,17 +1,17 @@
-"""Full-screen Textual terminal GUI for ytdl (single-step video + audio/MP3 picker)."""
+"""Full-screen Textual terminal GUI for ytdl (responsive single-step studio)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import time
 
-from textual import on, work
+from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
@@ -50,6 +50,9 @@ from ytdl.picker import OutputMode, format_bytes
 from ytdl.racer import download_with_fallback, race_backends
 
 NO_VIDEO_KEY = "__none__"
+COMPACT_WIDTH_THRESHOLD = 92
+COMPACT_HEIGHT_THRESHOLD = 30
+PROGRESS_THROTTLE_SECONDS = 0.1
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,16 @@ class AudioChoice:
     fmt: MediaFormat | None
     mp3_bitrate_kbps: int
     force_mp3: bool = False
+
+
+@dataclass(frozen=True)
+class AuthSelection:
+    """Outcome dismissed from ``AuthModal``."""
+
+    cookies_from_browser: str | None = None
+    cookies_file: str | None = None
+    api_instance: tuple[str, str] | None = None  # ("cobalt"|"piped"|"invidious", url)
+    clear_all: bool = False
 
 
 def _format_duration(seconds: int | None) -> str:
@@ -77,20 +90,43 @@ def _auth_badge(config: UserConfig) -> str:
         return f"Auth: {config.cookies_from_browser}"
     if config.cookies_file:
         return f"Auth: {Path(config.cookies_file).name}"
+    if config.cobalt_instances or config.piped_instances or config.invidious_instances:
+        return "Auth: API"
     return "Sign In"
 
 
-class AuthModal(ModalScreen[tuple[str | None, str | None] | None]):
-    """Friendly modal guiding users to connect a signed-in browser or cookies.txt."""
+def _parse_api_instance(raw: str) -> tuple[str, str]:
+    text = raw.strip()
+    for prefix in ("cobalt:", "piped:", "invidious:"):
+        if text.lower().startswith(prefix):
+            url = text.split(":", 1)[1].strip()
+            if not url.startswith(("http://", "https://")):
+                raise ValueError("Instance URL must start with http:// or https://")
+            return prefix[:-1], url
+    if not text.startswith(("http://", "https://")):
+        raise ValueError(
+            "Enter https://... (optionally prefixed with cobalt:, piped:, or invidious:)."
+        )
+    lowered = text.lower()
+    if "invidious" in lowered:
+        return "invidious", text
+    if "cobalt" in lowered:
+        return "cobalt", text
+    return "piped", text
+
+
+class AuthModal(ModalScreen[AuthSelection | None]):
+    """Responsive modal for browser cookies, cookies.txt, or an alternate API backend."""
 
     CSS = """
     AuthModal {
         align: center middle;
     }
-    #auth-dialog {
-        width: 72;
+    #auth-scroll {
+        width: 92%;
+        max-width: 74;
         height: auto;
-        max-height: 90%;
+        max-height: 92%;
         padding: 1 2;
         border: round $accent;
         background: $surface;
@@ -100,16 +136,20 @@ class AuthModal(ModalScreen[tuple[str | None, str | None] | None]):
         color: $accent;
         margin-bottom: 1;
     }
+    .auth-note {
+        margin-bottom: 1;
+        color: $text-muted;
+    }
     .auth-row {
         height: auto;
-        margin: 1 0;
+        margin: 0 0 1 0;
     }
     .auth-row Button {
         margin-right: 1;
     }
     #auth-error {
         color: $error;
-        margin-top: 1;
+        height: auto;
     }
     """
 
@@ -126,29 +166,20 @@ class AuthModal(ModalScreen[tuple[str | None, str | None] | None]):
         self._current_cookies_file = current_cookies_file or ""
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="auth-dialog"):
-            yield Label("Sign In to YouTube (Cookies)", id="auth-title")
+        with VerticalScroll(id="auth-scroll"):
+            yield Label("Sign In / Backend Setup", id="auth-title")
             if self._reason:
-                yield Static(self._reason)
-            yield Static(
-                "Option 1: Pick a browser where you are already signed into YouTube "
-                "(no password or token needed):"
-            )
+                yield Static(self._reason, classes="auth-note", markup=False)
+
+            yield Label("1. Use a signed-in browser (no password needed):")
             with Horizontal(classes="auth-row", id="browser-buttons"):
                 if self._browsers:
-                    for browser in self._browsers:
-                        yield Button(
-                            f"Use {browser}",
-                            id=f"browser-{browser}",
-                            variant="primary",
-                        )
+                    for browser in self._browsers[:4]:
+                        yield Button(browser, id=f"browser-{browser}", variant="primary")
                 else:
                     yield Static("No supported browsers detected on PATH.")
 
-            yield Static(
-                "Option 2: Open YouTube in your browser, export cookies.txt, "
-                "and paste its path below:"
-            )
+            yield Label("2. Or export cookies.txt after opening YouTube:")
             with Horizontal(classes="auth-row"):
                 yield Button("Open YouTube", id="open-youtube")
                 yield Button("Cookie Guide", id="open-guide")
@@ -157,9 +188,17 @@ class AuthModal(ModalScreen[tuple[str | None, str | None] | None]):
                 placeholder="/path/to/cookies.txt",
                 id="cookies-path-input",
             )
-            yield Static("", id="auth-error")
             with Horizontal(classes="auth-row"):
                 yield Button("Use cookies.txt", id="save-cookies", variant="success")
+
+            yield Label("3. Or no cookies: add a Cobalt / Piped / Invidious URL:")
+            yield Input(
+                placeholder="https://... (or cobalt:https://... / invidious:https://...)",
+                id="api-instance-input",
+            )
+            yield Static("", id="auth-error", markup=False)
+            with Horizontal(classes="auth-row"):
+                yield Button("Use API URL", id="save-api", variant="success")
                 yield Button("Clear Auth", id="clear-auth")
                 yield Button("Cancel", id="cancel-auth", variant="error")
 
@@ -167,8 +206,7 @@ class AuthModal(ModalScreen[tuple[str | None, str | None] | None]):
     def handle_button(self, event: Button.Pressed) -> None:
         btn_id = event.button.id or ""
         if btn_id.startswith("browser-"):
-            browser = btn_id.removeprefix("browser-")
-            self.dismiss((browser, None))
+            self.dismiss(AuthSelection(cookies_from_browser=btn_id.removeprefix("browser-")))
             return
         if btn_id == "open-youtube":
             open_url(YOUTUBE_LOGIN_URL)
@@ -185,17 +223,26 @@ class AuthModal(ModalScreen[tuple[str | None, str | None] | None]):
             except ValueError as exc:
                 self.query_one("#auth-error", Static).update(str(exc))
                 return
-            self.dismiss((None, str(resolved)))
+            self.dismiss(AuthSelection(cookies_file=str(resolved)))
+            return
+        if btn_id == "save-api":
+            raw_url = self.query_one("#api-instance-input", Input).value
+            try:
+                parsed = _parse_api_instance(raw_url)
+            except ValueError as exc:
+                self.query_one("#auth-error", Static).update(str(exc))
+                return
+            self.dismiss(AuthSelection(api_instance=parsed))
             return
         if btn_id == "clear-auth":
-            self.dismiss(("", ""))
+            self.dismiss(AuthSelection(clear_all=True))
             return
         if btn_id == "cancel-auth":
             self.dismiss(None)
 
 
 class YtdlApp(App[None]):
-    """Modern full-screen terminal downloader with single-step format selection."""
+    """Responsive full-screen terminal downloader with single-step format selection."""
 
     TITLE = "ytdl"
     SUB_TITLE = "YouTube Downloader Studio"
@@ -204,38 +251,49 @@ class YtdlApp(App[None]):
     Screen {
         background: $background;
     }
+    #download-scroll {
+        height: 1fr;
+        padding: 0 1;
+    }
     #url-bar {
-        height: auto;
-        padding: 1 1 0 1;
+        height: 3;
+        margin-top: 0;
     }
     #url-input {
         width: 1fr;
     }
     #fetch-btn, #auth-btn {
         margin-left: 1;
+        min-width: 9;
     }
     #video-meta {
         height: auto;
-        margin: 1 1 0 1;
         padding: 0 1;
         border: round $panel;
         color: $text;
     }
     #fetch-spinner {
-        height: 3;
+        height: 1;
         display: none;
     }
     #fetch-spinner.visible {
         display: block;
     }
     #pickers {
+        layout: horizontal;
         height: 1fr;
-        min-height: 10;
-        padding: 1 1 0 1;
+        min-height: 7;
+        margin-top: 0;
+    }
+    Screen.compact #pickers {
+        layout: vertical;
+        height: auto;
+        min-height: 12;
     }
     .picker-panel {
         width: 1fr;
         height: 100%;
+        min-height: 6;
         border: round $accent;
         padding: 0 1;
         margin-right: 1;
@@ -243,20 +301,26 @@ class YtdlApp(App[None]):
     .picker-panel.last {
         margin-right: 0;
     }
+    Screen.compact .picker-panel {
+        height: 6;
+        margin-right: 0;
+    }
     .panel-title {
         text-style: bold;
         color: $accent;
-        padding-bottom: 0;
     }
     OptionList {
         height: 1fr;
     }
     #output-bar {
+        layout: horizontal;
         height: auto;
-        margin: 1 1 0 1;
         padding: 0 1;
         border: round $panel;
         align-vertical: middle;
+    }
+    Screen.compact #output-bar {
+        layout: vertical;
     }
     #output-mode-set {
         layout: horizontal;
@@ -265,24 +329,25 @@ class YtdlApp(App[None]):
         border: none;
         padding: 0;
     }
+    Screen.compact #output-mode-set {
+        layout: vertical;
+    }
     #output-mode-set RadioButton {
         margin-right: 2;
     }
     #download-btn {
-        min-width: 18;
+        min-width: 16;
     }
     #progress-card {
         height: auto;
-        margin: 1;
-        padding: 1;
+        padding: 0 1;
         border: round $success;
     }
     .progress-row {
         height: 1;
-        margin-bottom: 0;
     }
     .progress-label {
-        width: 10;
+        width: 7;
         text-style: bold;
     }
     .progress-bar {
@@ -290,11 +355,11 @@ class YtdlApp(App[None]):
         margin: 0 1;
     }
     .progress-detail {
-        width: 24;
+        width: 20;
         color: $text-muted;
     }
     #status-line {
-        margin-top: 1;
+        height: auto;
         color: $text;
     }
     #history-actions {
@@ -314,7 +379,7 @@ class YtdlApp(App[None]):
         Binding("f", "fetch", "Fetch"),
         Binding("d", "download", "Download"),
         Binding("a", "open_auth", "Sign In"),
-        Binding("r", "refresh_history", "Refresh History"),
+        Binding("r", "refresh_history", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -340,61 +405,77 @@ class YtdlApp(App[None]):
         self._selected_audio_idx: int = 0
         self._is_downloading = False
         self._incomplete_paths: list[Path] = []
+        self._last_progress_emit: dict[str, float] = {}
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
         with TabbedContent(id="tabs"):
             with TabPane("Download", id="tab-download"):
-                with Horizontal(id="url-bar"):
-                    yield Input(
-                        value=self._initial_url,
-                        placeholder="Paste a YouTube video URL here...",
-                        id="url-input",
-                    )
-                    yield Button("Fetch", id="fetch-btn", variant="primary")
-                    yield Button(_auth_badge(self._config), id="auth-btn")
+                with VerticalScroll(id="download-scroll"):
+                    with Horizontal(id="url-bar"):
+                        yield Input(
+                            value=self._initial_url,
+                            placeholder="Paste YouTube URL...",
+                            id="url-input",
+                        )
+                        yield Button("Fetch", id="fetch-btn", variant="primary")
+                        yield Button(_auth_badge(self._config), id="auth-btn")
 
-                yield Static(
-                    "Paste a YouTube link and press Fetch (or Enter).",
-                    id="video-meta",
-                    markup=False,
-                )
-                yield LoadingIndicator(id="fetch-spinner")
-
-                with Horizontal(id="pickers"):
-                    with Vertical(classes="picker-panel"):
-                        yield Label("1. VIDEO QUALITY", classes="panel-title")
-                        yield OptionList(id="video-list")
-                    with Vertical(classes="picker-panel last"):
-                        yield Label("2. AUDIO / MP3 QUALITY", classes="panel-title")
-                        yield OptionList(id="audio-list")
-
-                with Horizontal(id="output-bar"):
-                    with RadioSet(id="output-mode-set"):
-                        yield RadioButton("Merge into 1 video", id="mode-merge", value=True)
-                        yield RadioButton("Merge + keep MP3", id="mode-both")
-                        yield RadioButton("MP3 only", id="mode-audio")
-                    yield Button(
-                        "Download Now",
-                        id="download-btn",
-                        variant="success",
-                        disabled=True,
-                    )
-
-                with Container(id="progress-card"):
-                    with Horizontal(classes="progress-row"):
-                        yield Label("Video", classes="progress-label")
-                        yield ProgressBar(total=100, show_eta=False, id="video-bar", classes="progress-bar")
-                        yield Static("Idle", id="video-detail", classes="progress-detail", markup=False)
-                    with Horizontal(classes="progress-row"):
-                        yield Label("Audio", classes="progress-label")
-                        yield ProgressBar(total=100, show_eta=False, id="audio-bar", classes="progress-bar")
-                        yield Static("Idle", id="audio-detail", classes="progress-detail", markup=False)
                     yield Static(
-                        f"Save to: {self._config.output_dir}",
-                        id="status-line",
+                        "Paste a YouTube link and press Fetch (or Enter).",
+                        id="video-meta",
                         markup=False,
                     )
+                    yield LoadingIndicator(id="fetch-spinner")
+
+                    with Container(id="pickers"):
+                        with Vertical(classes="picker-panel"):
+                            yield Label("1. VIDEO QUALITY", classes="panel-title")
+                            yield OptionList(id="video-list")
+                        with Vertical(classes="picker-panel last"):
+                            yield Label("2. AUDIO / MP3", classes="panel-title")
+                            yield OptionList(id="audio-list")
+
+                    with Container(id="output-bar"):
+                        with RadioSet(id="output-mode-set"):
+                            yield RadioButton("Merge video", id="mode-merge", value=True)
+                            yield RadioButton("Merge + MP3", id="mode-both")
+                            yield RadioButton("MP3 only", id="mode-audio")
+                        yield Button(
+                            "Download Now",
+                            id="download-btn",
+                            variant="success",
+                            disabled=True,
+                        )
+
+                    with Container(id="progress-card"):
+                        with Horizontal(classes="progress-row"):
+                            yield Label("Video", classes="progress-label")
+                            yield ProgressBar(
+                                total=100,
+                                show_eta=False,
+                                id="video-bar",
+                                classes="progress-bar",
+                            )
+                            yield Static(
+                                "Idle", id="video-detail", classes="progress-detail", markup=False
+                            )
+                        with Horizontal(classes="progress-row"):
+                            yield Label("Audio", classes="progress-label")
+                            yield ProgressBar(
+                                total=100,
+                                show_eta=False,
+                                id="audio-bar",
+                                classes="progress-bar",
+                            )
+                            yield Static(
+                                "Idle", id="audio-detail", classes="progress-detail", markup=False
+                            )
+                        yield Static(
+                            f"Save to: {self._config.output_dir}",
+                            id="status-line",
+                            markup=False,
+                        )
 
             with TabPane("History & Resume", id="tab-history"):
                 with Horizontal(id="history-actions"):
@@ -404,10 +485,22 @@ class YtdlApp(App[None]):
                 yield DataTable(id="history-table")
         yield Footer()
 
+    def _apply_responsive_class(self) -> None:
+        compact = (
+            self.size.width < COMPACT_WIDTH_THRESHOLD
+            or self.size.height < COMPACT_HEIGHT_THRESHOLD
+        )
+        self.screen.set_class(compact, "compact")
+
     def on_mount(self) -> None:
+        self._apply_responsive_class()
         self._load_history_tables()
         if self._initial_url.strip():
             self.action_fetch()
+
+    def on_resize(self, event: events.Resize) -> None:
+        del event
+        self._apply_responsive_class()
 
     def _history_store(self) -> HistoryStore:
         return HistoryStore(resolve_paths().state_dir / "history.json")
@@ -488,26 +581,47 @@ class YtdlApp(App[None]):
         self.notify("History refreshed.")
 
     def _prompt_auth(self, *, reason: str, retry_after: bool = False) -> None:
-        def _on_dismiss(result: tuple[str | None, str | None] | None) -> None:
+        def _on_dismiss(result: AuthSelection | None) -> None:
             if result is None:
                 return
-            browser, cookies_file = result
-            if browser == "" and cookies_file == "":
-                self._config = self._config.with_overrides(
-                    cookies_from_browser="", cookies_file=""
+            if result.clear_all:
+                self._config = replace(
+                    self._config,
+                    cookies_from_browser=None,
+                    cookies_file=None,
+                    cobalt_instances=(),
+                    piped_instances=(),
+                    invidious_instances=(),
                 )
-            elif browser:
+            elif result.cookies_from_browser:
                 self._config = self._config.with_overrides(
-                    cookies_from_browser=browser, cookies_file=""
+                    cookies_from_browser=result.cookies_from_browser, cookies_file=""
                 )
-            elif cookies_file:
+            elif result.cookies_file:
                 self._config = self._config.with_overrides(
-                    cookies_from_browser="", cookies_file=cookies_file
+                    cookies_from_browser="", cookies_file=result.cookies_file
                 )
+            elif result.api_instance is not None:
+                kind, api_url = result.api_instance
+                if kind == "cobalt":
+                    self._config = replace(
+                        self._config,
+                        cobalt_instances=(*self._config.cobalt_instances, api_url),
+                    )
+                elif kind == "invidious":
+                    self._config = replace(
+                        self._config,
+                        invidious_instances=(*self._config.invidious_instances, api_url),
+                    )
+                else:
+                    self._config = replace(
+                        self._config,
+                        piped_instances=(*self._config.piped_instances, api_url),
+                    )
             save_config(self._config)
             self.query_one("#auth-btn", Button).label = _auth_badge(self._config)
-            self._set_status(f"Saved auth settings ({_auth_badge(self._config)}).")
-            if retry_after and (browser or cookies_file):
+            self._set_status(f"Updated settings ({_auth_badge(self._config)}).")
+            if retry_after and not result.clear_all:
                 self.action_fetch()
 
         self.push_screen(
@@ -568,7 +682,7 @@ class YtdlApp(App[None]):
         self._winning_backend = backend_name
         meta = (
             f"{info.title}  |  {info.uploader or 'Unknown'}  |  "
-            f"{_format_duration(info.duration_seconds)}  |  Backend: {backend_name}"
+            f"{_format_duration(info.duration_seconds)}  |  {backend_name}"
         )
         self.query_one("#video-meta", Static).update(meta)
 
@@ -578,8 +692,8 @@ class YtdlApp(App[None]):
         for fmt in [*info.video_formats, *info.progressive_formats]:
             kind_tag = "video" if fmt.kind == "video" else "combined"
             label = (
-                f"{fmt.resolution_label:<8} {fmt.codec_label:<8} {fmt.ext:<4} "
-                f"{format_bytes(fmt.filesize):>9}  ({kind_tag})"
+                f"{fmt.resolution_label:<8} {fmt.codec_label:<7} {fmt.ext:<4} "
+                f"{format_bytes(fmt.filesize):>8} ({kind_tag})"
             )
             self._video_choices.append(fmt)
             vlist.add_option(Option(label, id=fmt.format_id))
@@ -594,7 +708,7 @@ class YtdlApp(App[None]):
         best_audio = info.audio_formats[0] if info.audio_formats else None
         if best_audio is not None:
             for bitrate in (320, 192, 128):
-                label = f"MP3 {bitrate} kbps  (from {best_audio.codec_label} {format_bytes(best_audio.filesize)})"
+                label = f"MP3 {bitrate}k ({best_audio.codec_label} {format_bytes(best_audio.filesize)})"
                 key = f"mp3-{bitrate}"
                 self._audio_choices.append(
                     AudioChoice(key=key, fmt=best_audio, mp3_bitrate_kbps=bitrate, force_mp3=True)
@@ -603,7 +717,7 @@ class YtdlApp(App[None]):
         for fmt in info.audio_formats:
             abr = f"{int(round(fmt.abr_kbps))}k" if fmt.abr_kbps else "?"
             lang = f" [{fmt.language}]" if fmt.language else ""
-            label = f"{abr:<6} {fmt.codec_label:<8} {fmt.ext:<4} {format_bytes(fmt.filesize):>9}{lang}"
+            label = f"{abr:<6} {fmt.codec_label:<7} {fmt.ext:<4} {format_bytes(fmt.filesize):>8}{lang}"
             key = f"audio-{fmt.format_id}"
             self._audio_choices.append(AudioChoice(key=key, fmt=fmt, mp3_bitrate_kbps=192))
             alist.add_option(Option(label, id=key))
@@ -638,7 +752,7 @@ class YtdlApp(App[None]):
             self.call_from_thread(self._set_loading, False)
             self.call_from_thread(
                 self._set_status,
-                "YouTube asked for sign-in cookies. Use the Sign In dialog to connect your browser.",
+                "YouTube asked for sign-in cookies (press 'a' or use the dialog).",
             )
             self.call_from_thread(
                 self._prompt_auth,
@@ -649,6 +763,23 @@ class YtdlApp(App[None]):
             self.call_from_thread(self._set_loading, False)
             self.call_from_thread(self._set_status, f"Fetch failed: {exc}")
 
+    def _emit_progress_throttled(
+        self,
+        key: str,
+        bar_id: str,
+        detail_id: str,
+        downloaded: int,
+        total: int | None,
+        started: float,
+    ) -> None:
+        now = time.monotonic()
+        is_final = total is not None and downloaded >= total
+        last = self._last_progress_emit.get(key, 0.0)
+        if not is_final and (now - last) < PROGRESS_THROTTLE_SECONDS:
+            return
+        self._last_progress_emit[key] = now
+        self.call_from_thread(self._update_bar, bar_id, detail_id, downloaded, total, started)
+
     def _update_bar(
         self, bar_id: str, detail_id: str, downloaded: int, total: int | None, started: float
     ) -> None:
@@ -658,7 +789,7 @@ class YtdlApp(App[None]):
             pct = (downloaded / total) * 100.0
             elapsed = max(time.monotonic() - started, 1e-3)
             speed = downloaded / elapsed
-            detail = f"{pct:5.1f}%  {format_bytes(int(speed))}/s"
+            detail = f"{pct:5.1f}% {format_bytes(int(speed))}/s"
         else:
             bar.update(total=None, progress=downloaded)
             detail = format_bytes(downloaded)
@@ -693,6 +824,7 @@ class YtdlApp(App[None]):
         total_bytes = 0
         winner = self._winning_backend
         started = time.monotonic()
+        self._last_progress_emit.clear()
 
         self.call_from_thread(self._set_status, "Downloading selected stream(s)...")
         try:
@@ -714,8 +846,8 @@ class YtdlApp(App[None]):
                     on_fallback=lambda f, n, e: self.call_from_thread(
                         self._set_status, f"Fallback: {f} -> {n} ({e})"
                     ),
-                    progress_cb=lambda c, t: self.call_from_thread(
-                        self._update_bar, "video-bar", "video-detail", c, t, started
+                    progress_cb=lambda c, t: self._emit_progress_throttled(
+                        "video", "video-bar", "video-detail", c, t, started
                     ),
                 )
                 return res.bytes_downloaded, used
@@ -734,8 +866,8 @@ class YtdlApp(App[None]):
                     on_fallback=lambda f, n, e: self.call_from_thread(
                         self._set_status, f"Fallback: {f} -> {n} ({e})"
                     ),
-                    progress_cb=lambda c, t: self.call_from_thread(
-                        self._update_bar, "audio-bar", "audio-detail", c, t, started
+                    progress_cb=lambda c, t: self._emit_progress_throttled(
+                        "audio", "audio-bar", "audio-detail", c, t, started
                     ),
                 )
                 return res.bytes_downloaded, used

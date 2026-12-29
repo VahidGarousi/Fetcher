@@ -607,3 +607,12 @@ def config_edit() -> None:
         save_config(UserConfig(), path)
     editor = os.environ.get("EDITOR", "vi")
     subprocess.run([*shlex.split(editor), str(path)], check=False)
+
+
+def run(argv: list[str] | None = None) -> None:
+    """Console entrypoint routing bare URLs straight into the TUI."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0].startswith(("http://", "https://")):
+        _launch_tui(initial_url=args[0])
+        return
+    app()

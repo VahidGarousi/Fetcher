@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-ytdl = "ytdl.cli:app"
+ytdl = "ytdl.cli:run"
 
 [dependency-groups]
 dev = [

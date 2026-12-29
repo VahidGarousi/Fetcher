@@ -178,3 +178,58 @@ def test_tui_auth_required_opens_auth_modal(tmp_path: Path) -> None:
             assert isinstance(app.screen, AuthModal)
 
     asyncio.run(_run())
+
+
+def test_tui_responsive_compact_mode_and_scrollability(tmp_path: Path) -> None:
+    from textual.containers import VerticalScroll
+
+    async def _run() -> None:
+        app = YtdlApp(config=UserConfig(output_dir=tmp_path))
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause(0.1)
+            assert app.screen.has_class("compact") is True
+            scroll = app.query_one("#download-scroll", VerticalScroll)
+            assert scroll.allow_vertical_scroll is True
+            assert app.query_one("#download-btn", Button) is not None
+            assert app.query_one("#progress-card") is not None
+
+        wide_app = YtdlApp(config=UserConfig(output_dir=tmp_path))
+        async with wide_app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.1)
+            assert wide_app.screen.has_class("compact") is False
+
+    asyncio.run(_run())
+
+
+def test_auth_modal_api_instance_parser_and_bare_url_routing(monkeypatch) -> None:
+    from ytdl.tui import _parse_api_instance
+
+    assert _parse_api_instance("https://pipedapi.example") == ("piped", "https://pipedapi.example")
+    assert _parse_api_instance("cobalt:https://cobalt.example") == (
+        "cobalt",
+        "https://cobalt.example",
+    )
+    assert _parse_api_instance("https://invidious.example") == (
+        "invidious",
+        "https://invidious.example",
+    )
+    with pytest.raises(ValueError):
+        _parse_api_instance("not-a-url")
+
+    launched: list[str] = []
+    monkeypatch.setattr(cli, "_launch_tui", lambda initial_url="": launched.append(initial_url))
+    cli.run(["https://youtu.be/2kkvXR-J45E"])
+    assert launched == ["https://youtu.be/2kkvXR-J45E"]
+
+
+def test_tui_progress_throttle_coalesces_intermediate_updates(tmp_path: Path) -> None:
+    app = YtdlApp(config=UserConfig(output_dir=tmp_path))
+    emitted: list[tuple[int, int | None]] = []
+    app.call_from_thread = lambda fn, *args: emitted.append((args[2], args[3]))  # type: ignore[method-assign]
+
+    app._emit_progress_throttled("video", "video-bar", "video-detail", 10, 1000, 0.0)
+    app._emit_progress_throttled("video", "video-bar", "video-detail", 20, 1000, 0.0)
+    app._emit_progress_throttled("video", "video-bar", "video-detail", 30, 1000, 0.0)
+    app._emit_progress_throttled("video", "video-bar", "video-detail", 1000, 1000, 0.0)
+
+    assert emitted == [(10, 1000), (1000, 1000)]
