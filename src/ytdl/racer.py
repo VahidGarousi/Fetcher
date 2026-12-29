@@ -202,6 +202,7 @@ def download_with_fallback(
     prefetched_stream: ResolvedStream | None = None,
     on_fallback: FallbackCallback | None = None,
     progress_cb: ProgressCallback | None = None,
+    should_stop: Callable[[], bool] | None = None,
     measure_throughput: bool = True,
     timeout: float = 6.0,
 ) -> tuple[DownloadResult, str]:
@@ -261,6 +262,7 @@ def download_with_fallback(
                 headers=resolved.headers,
                 refresh_fn=_refresh if backend is not None else None,
                 progress_cb=progress_cb,
+                should_stop=should_stop,
             )
             return result, candidate.backend_name
         except (BackendError, httpx.HTTPError, OSError) as exc:

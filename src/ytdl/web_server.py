@@ -164,6 +164,7 @@ class DownloadJob:
     video: StreamProgress = field(default_factory=StreamProgress)
     audio: StreamProgress = field(default_factory=StreamProgress)
     created_at: float = field(default_factory=time.time)
+    pause_event: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -363,13 +364,27 @@ class WebStudioState:
         total_bytes = 0
 
         try:
+            speed_samples: dict[int, tuple[float, int]] = {}
+
             def _update_prog(prog: StreamProgress, done: int, total: int | None) -> None:
-                elapsed = max(time.monotonic() - started, 1e-3)
+                now = time.monotonic()
+                pid = id(prog)
+                prev = speed_samples.get(pid)
+                if prev is None:
+                    speed_samples[pid] = (now, done)
+                    speed = done / max(now - started, 1e-3)
+                else:
+                    dt = now - prev[0]
+                    if dt >= 0.4:
+                        speed = max(0.0, (done - prev[1]) / dt)
+                        speed_samples[pid] = (now, done)
+                    else:
+                        speed = prog.speed_bps
                 with self._lock:
                     prog.status = "downloading"
                     prog.downloaded = done
                     prog.total = total
-                    prog.speed_bps = done / elapsed
+                    prog.speed_bps = speed
 
             def _dl_video() -> tuple[int, str]:
                 assert selected_video is not None
@@ -399,13 +414,14 @@ class WebStudioState:
                     prefetched_stream=prefetched,
                     measure_throughput=not cfg.no_race,
                     timeout=cfg.race_timeout,
+                    should_stop=job.pause_event.is_set,
                     on_fallback=lambda f, n, e: self._set_job_msg(
                         job, f"Fallback: {f} -> {n} ({e})"
                     ),
                     progress_cb=lambda c, t: _update_prog(job.video, c, t),
                 )
                 with self._lock:
-                    job.video.status = "done"
+                    job.video.status = "paused" if res.status == "paused" else "done"
                     job.video.downloaded = res.bytes_downloaded
                     job.video.total = res.total_size or res.bytes_downloaded
                     job.video.backend = used
@@ -435,13 +451,14 @@ class WebStudioState:
                     prefetched_stream=prefetched,
                     measure_throughput=not cfg.no_race,
                     timeout=cfg.race_timeout,
+                    should_stop=job.pause_event.is_set,
                     on_fallback=lambda f, n, e: self._set_job_msg(
                         job, f"Fallback: {f} -> {n} ({e})"
                     ),
                     progress_cb=lambda c, t: _update_prog(job.audio, c, t),
                 )
                 with self._lock:
-                    job.audio.status = "done"
+                    job.audio.status = "paused" if res.status == "paused" else "done"
                     job.audio.downloaded = res.bytes_downloaded
                     job.audio.total = res.total_size or res.bytes_downloaded
                     job.audio.backend = used
@@ -482,6 +499,12 @@ class WebStudioState:
                     a_bytes, used = a_future.result()
                     total_bytes += a_bytes
                     job.winner = used
+
+            if job.pause_event.is_set():
+                with self._lock:
+                    job.status = "paused"
+                    job.message = "Paused — progress saved in .part files. Click Resume anytime (or in History & Resume)."
+                return
 
             with self._lock:
                 job.status = "merging"
@@ -577,10 +600,21 @@ class WebStudioState:
             self._config = cfg
         return self.state_payload()
 
+    def pause_job(self, job_id: str) -> dict[str, object]:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise ValueError(f"Job not found: {job_id}")
+            job.pause_event.set()
+            job.message = "Pausing and saving progress..."
+            return job.to_dict()
+
     def start_resume(self, state_path_text: str) -> DownloadJob:
         state_path = Path(state_path_text)
         if not state_path.exists():
             raise ValueError("Incomplete download state file not found.")
+        cfg = self.config
+        backends = self._backends_factory(cfg)
         job = DownloadJob(
             job_id=uuid.uuid4().hex[:10],
             title=state_path.name.removesuffix(".ytdl.json"),
@@ -592,11 +626,40 @@ class WebStudioState:
         with self._lock:
             self._jobs[job.job_id] = job
 
+        def _refresh(ref):
+            return backends[0].get_stream_url(ref.source_url, ref.format_id)
+
         def _worker() -> None:
+            started = time.monotonic()
+            prev: list[tuple[float, int]] = []
+
+            def _prog(done: int, total: int | None) -> None:
+                now = time.monotonic()
+                if not prev:
+                    prev.append((now, done))
+                    speed = done / max(now - started, 1e-3)
+                else:
+                    dt = now - prev[0][0]
+                    if dt >= 0.4:
+                        speed = max(0.0, (done - prev[0][1]) / dt)
+                        prev[0] = (now, done)
+                    else:
+                        speed = job.video.speed_bps
+                with self._lock:
+                    job.video.status = "downloading"
+                    job.video.downloaded = done
+                    job.video.total = total
+                    job.video.speed_bps = speed
+
             try:
-                res = resume_from_state(state_path)
+                res = resume_from_state(
+                    state_path,
+                    refresh_fn=_refresh if backends else None,
+                    progress_cb=_prog,
+                )
                 with self._lock:
                     job.status = "completed"
+                    job.video.status = "done"
                     job.outputs = [str(res.target_path)]
                     job.message = f"Resumed and saved {res.target_path.name}"
             except Exception as exc:
@@ -668,6 +731,10 @@ def _make_handler(studio: WebStudioState) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/resume":
                     job = studio.start_resume(str(body.get("state_path") or ""))
                     self._send_json(HTTPStatus.ACCEPTED, {"job": job.to_dict()})
+                    return
+                if path == "/api/pause":
+                    paused = studio.pause_job(str(body.get("job_id") or ""))
+                    self._send_json(HTTPStatus.OK, {"job": paused})
                     return
                 if path == "/api/open-folder":
                     folder = Path(str(body.get("path") or studio.config.output_dir))

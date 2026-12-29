@@ -941,6 +941,11 @@ _INDEX_HTML = r"""<!doctype html>
       if (!state.pollTimer) state.pollTimer = setInterval(pollJobs, 400);
     }
 
+    async function pauseJob(jobId) {
+      await api("/api/pause", { method: "POST", body: JSON.stringify({ job_id: jobId }) });
+      pollJobs();
+    }
+
     async function resumeJob(statePath) {
       const { ok, data } = await api("/api/resume", { method: "POST", body: JSON.stringify({ state_path: statePath }) });
       if (!ok) return alert(data.error || "Could not resume.");
@@ -963,7 +968,14 @@ _INDEX_HTML = r"""<!doctype html>
           ? "Included in video"
           : (j.audio.status === "skipped" ? "Skipped" : `${aPct.toFixed(0)}% • ${fmtBytes(j.audio.speed_bps)}/s`);
         const vText = j.video.status === "skipped" ? "Skipped" : `${vPct.toFixed(0)}% • ${fmtBytes(j.video.speed_bps)}/s`;
-        const pillCls = j.status === "completed" ? "pill-green" : (j.status === "failed" ? "pill-warn" : "pill-blue");
+        const pillCls = j.status === "completed" ? "pill-green" : ((j.status === "failed" || j.status === "paused") ? "pill-warn" : "pill-blue");
+        const actions = j.status === "downloading"
+          ? `<button class="btn" onclick="pauseJob('${esc(j.job_id)}')">Pause</button>`
+          : (j.status === "completed"
+              ? '<button class="btn" onclick="openFolder()">Open Folder</button>'
+              : (j.status === "paused" || j.status === "failed"
+                  ? `<button class="btn btn-primary" onclick="switchTab('history')">Resume in History</button>`
+                  : ""));
         return `<div class="job-card">
           <div class="job-head">
             <span class="job-title">${esc(j.title)}</span>
@@ -971,7 +983,7 @@ _INDEX_HTML = r"""<!doctype html>
           </div>
           <div class="bar-row"><span>Video</span><div class="bar-track"><div class="bar-fill ${j.video.status === "done" ? "done" : ""}" style="width:${vPct}%"></div></div><span>${esc(vText)}</span></div>
           <div class="bar-row"><span>Audio</span><div class="bar-track"><div class="bar-fill ${j.audio.status === "done" || j.audio.status === "included" ? "done" : ""}" style="width:${aPct}%"></div></div><span>${esc(aText)}</span></div>
-          <div class="job-msg"><span>${esc(j.message)}</span>${j.status === "completed" ? '<button class="btn" onclick="openFolder()">Open Folder</button>' : ""}</div>
+          <div class="job-msg"><span>${esc(j.message)}</span>${actions}</div>
         </div>`;
       }).join("");
 

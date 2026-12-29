@@ -225,3 +225,29 @@ def test_cli_bare_url_routes_to_web_studio(monkeypatch) -> None:
     monkeypatch.setattr(cli, "_launch_web", lambda initial_url="", **kwargs: called.append(initial_url))
     cli.run(["https://youtu.be/2kkvXR-J45E"])
     assert called == ["https://youtu.be/2kkvXR-J45E"]
+
+
+def test_pause_endpoint_sets_pause_event(tmp_path: Path) -> None:
+    studio = WebStudioState(
+        config=UserConfig(output_dir=tmp_path, no_race=True),
+        config_path=tmp_path / "config.toml",
+        history_path=tmp_path / "history.json",
+    )
+    from ytdl.web_server import DownloadJob
+
+    job = DownloadJob(
+        job_id="job123",
+        title="Test Job",
+        url="https://youtu.be/test",
+        output_mode="merge",
+        status="downloading",
+    )
+    studio._jobs["job123"] = job
+    server, base = _serve(studio)
+    try:
+        res = httpx.post(f"{base}/api/pause", json={"job_id": "job123"})
+        assert res.status_code == 200
+        assert job.pause_event.is_set() is True
+    finally:
+        server.shutdown()
+        server.server_close()

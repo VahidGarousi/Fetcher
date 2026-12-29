@@ -20,6 +20,7 @@ ProgressCallback = Callable[[int, int | None], None]
 UrlRefreshFn = Callable[[StreamRef], ResolvedStream]
 
 DEFAULT_CHUNK_SIZE = 64 * 1024
+DEFAULT_RANGE_REQUEST_BYTES = 4 * 1024 * 1024  # 4 MiB bounded Range slices avoid YouTube single-GET throttling
 _CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$", re.IGNORECASE)
 
 
@@ -133,11 +134,13 @@ class ResumableDownloader:
         self,
         *,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
+        range_request_bytes: int | None = DEFAULT_RANGE_REQUEST_BYTES,
         timeout: float = 30.0,
         max_url_refreshes: int = 2,
         client: httpx.Client | None = None,
     ) -> None:
         self.chunk_size = chunk_size
+        self.range_request_bytes = range_request_bytes
         self.timeout = timeout
         self.max_url_refreshes = max_url_refreshes
         self._external_client = client
@@ -185,7 +188,15 @@ class ResumableDownloader:
                 req_headers = dict(state.headers or {})
                 offset = part_path.stat().st_size if part_path.exists() else 0
                 state.downloaded_bytes = offset
-                if offset > 0:
+                if self.range_request_bytes and self.range_request_bytes > 0:
+                    end_byte = offset + self.range_request_bytes - 1
+                    if state.total_size is not None and state.total_size > 0:
+                        end_byte = min(end_byte, state.total_size - 1)
+                    if end_byte >= offset:
+                        req_headers["Range"] = f"bytes={offset}-{end_byte}"
+                    elif offset > 0:
+                        req_headers["Range"] = f"bytes={offset}-"
+                elif offset > 0:
                     req_headers["Range"] = f"bytes={offset}-"
 
                 try:
@@ -229,29 +240,32 @@ class ResumableDownloader:
                         response.raise_for_status()
 
                         remote_etag = response.headers.get("ETag")
-                        if response.status_code == 206 and offset > 0:
+                        if response.status_code == 206:
                             remote_total = _parse_content_range_total(
                                 response.headers.get("Content-Range")
                             )
-                            etag_mismatch = (
-                                state.etag is not None
-                                and remote_etag is not None
-                                and state.etag != remote_etag
-                            )
-                            size_mismatch = (
-                                state.total_size is not None
-                                and remote_total is not None
-                                and state.total_size != remote_total
-                            )
-                            if etag_mismatch or size_mismatch:
-                                part_path.unlink(missing_ok=True)
-                                state.downloaded_bytes = 0
-                                state.total_size = None
-                                state.etag = None
-                                restarted_from_zero = True
-                                state.save(state_path)
-                                continue
-                            mode = "ab"
+                            if offset > 0:
+                                etag_mismatch = (
+                                    state.etag is not None
+                                    and remote_etag is not None
+                                    and state.etag != remote_etag
+                                )
+                                size_mismatch = (
+                                    state.total_size is not None
+                                    and remote_total is not None
+                                    and state.total_size != remote_total
+                                )
+                                if etag_mismatch or size_mismatch:
+                                    part_path.unlink(missing_ok=True)
+                                    state.downloaded_bytes = 0
+                                    state.total_size = None
+                                    state.etag = None
+                                    restarted_from_zero = True
+                                    state.save(state_path)
+                                    continue
+                                mode = "ab"
+                            else:
+                                mode = "wb"
                             total_size = remote_total or state.total_size
                         else:
                             # Server sent 200 OK (either fresh download or ignored Range header).
@@ -304,6 +318,17 @@ class ResumableDownloader:
                                 restarted_from_zero=restarted_from_zero,
                                 status="paused",
                             )
+
+                        # If the server honored a bounded Range slice and bytes remain,
+                        # continue with the next bounded slice to avoid single-GET throttling.
+                        if (
+                            response.status_code == 206
+                            and total_size is not None
+                            and written < total_size
+                        ):
+                            state.downloaded_bytes = written
+                            state.save(state_path)
+                            continue
 
                         return self._finalize(
                             state=state,
