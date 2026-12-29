@@ -1,0 +1,124 @@
+"""Playlist expansion and failure-isolated batch execution."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+import json
+import subprocess
+from urllib.parse import parse_qs, urlparse
+
+from ytdl.errors import BackendError, NetworkTimeoutError
+
+RunnerFn = Callable[[list[str]], subprocess.CompletedProcess[str]]
+
+
+@dataclass(frozen=True)
+class BatchItemResult:
+    """Result of processing a single URL in a batch or playlist."""
+
+    url: str
+    ok: bool
+    outputs: tuple[str, ...] = ()
+    backend: str | None = None
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "url": self.url,
+            "ok": self.ok,
+            "outputs": list(self.outputs),
+            "backend": self.backend,
+            "error": self.error,
+        }
+
+
+def is_playlist_url(url: str) -> bool:
+    """Return True if ``url`` points to a YouTube playlist."""
+    parsed = urlparse(url.strip())
+    query = parse_qs(parsed.query)
+    return "/playlist" in parsed.path or ("list" in query and "v" not in query)
+
+
+def expand_playlist_url(
+    url: str,
+    *,
+    start: int | None = None,
+    end: int | None = None,
+    executable: str = "yt-dlp",
+    timeout: float = 30.0,
+    runner: RunnerFn | None = None,
+) -> list[str]:
+    """Expand a playlist URL into individual video URLs via ``yt-dlp --flat-playlist``."""
+    cmd = [executable, "--flat-playlist", "--dump-single-json", "--no-warnings", url]
+    try:
+        completed = (
+            runner(cmd)
+            if runner is not None
+            else subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise NetworkTimeoutError(f"Playlist expansion timed out for {url}") from exc
+    except OSError as exc:
+        raise BackendError(f"Failed to execute {executable}: {exc}") from exc
+
+    if completed.returncode != 0:
+        raise BackendError(f"Playlist expansion failed: {completed.stderr.strip()}")
+
+    try:
+        payload = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise BackendError(f"Invalid playlist JSON: {exc}") from exc
+
+    entries = payload.get("entries") or []
+    urls: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        item_url = entry.get("url") or entry.get("webpage_url")
+        if item_url:
+            text = str(item_url)
+            if text.startswith("http"):
+                urls.append(text)
+            else:
+                urls.append(f"https://www.youtube.com/watch?v={text}")
+
+    slice_start = (start - 1) if start and start > 0 else None
+    slice_end = end if end and end > 0 else None
+    return urls[slice_start:slice_end]
+
+
+def expand_urls(
+    urls: Sequence[str],
+    *,
+    start: int | None = None,
+    end: int | None = None,
+    executable: str = "yt-dlp",
+    runner: RunnerFn | None = None,
+) -> list[str]:
+    """Expand a mixed list of single-video and playlist URLs."""
+    expanded: list[str] = []
+    for url in urls:
+        if is_playlist_url(url):
+            expanded.extend(
+                expand_playlist_url(
+                    url, start=start, end=end, executable=executable, runner=runner
+                )
+            )
+        else:
+            expanded.append(url)
+    return expanded
+
+
+def run_batch(
+    urls: Sequence[str],
+    handler: Callable[[str], BatchItemResult],
+) -> list[BatchItemResult]:
+    """Execute ``handler`` for each URL, isolating failures per item."""
+    results: list[BatchItemResult] = []
+    for url in urls:
+        try:
+            results.append(handler(url))
+        except Exception as exc:
+            results.append(BatchItemResult(url=url, ok=False, error=str(exc)))
+    return results

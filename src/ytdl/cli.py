@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+from pathlib import Path
+import shlex
+import subprocess
 from typing import Annotated
 
 from rich.console import Console
@@ -11,14 +15,44 @@ from rich.table import Table
 import typer
 
 from ytdl import __version__
+from ytdl.backends import (
+    BackendProvider,
+    CobaltBackend,
+    InvidiousBackend,
+    PipedBackend,
+    YtDlpBackend,
+    build_backends,
+)
+from ytdl.config import (
+    UserConfig,
+    config_file_path,
+    load_config,
+    render_filename_stem,
+    save_config,
+)
 from ytdl.doctor import ToolCheckResult, has_required_failures, run_doctor
+from ytdl.downloader import list_incomplete_states, resume_from_state
+from ytdl.history import HistoryStore, pick_incomplete_state, render_history_table
 from ytdl.logging_config import LOGGER_NAME, configure_logging
+from ytdl.media import MediaMetadata, process_outputs
+from ytdl.paths import resolve_paths
+from ytdl.picker import (
+    OutputMode,
+    SelectionCancelled,
+    pick_format,
+    select_by_preset,
+)
+from ytdl.playlist import BatchItemResult, expand_urls, run_batch
+from ytdl.progress import DownloadReporter
+from ytdl.racer import download_with_fallback, race_backends, render_race_table
 
 app = typer.Typer(
     name="ytdl",
     help="Resumable terminal CLI for YouTube video and MP3 downloads.",
     no_args_is_help=True,
 )
+config_app = typer.Typer(help="Inspect or edit persistent ytdl configuration.")
+app.add_typer(config_app, name="config")
 
 
 def _version_callback(value: bool) -> None:
@@ -114,3 +148,349 @@ def doctor(
 
     if has_required_failures(results):
         raise typer.Exit(code=1)
+
+
+def _select_backends(config: UserConfig, backend_spec: str | None) -> list[BackendProvider]:
+    if not backend_spec:
+        return build_backends(config.to_registry_config())
+    spec = backend_spec.strip()
+    if spec.startswith("yt-dlp:"):
+        return [YtDlpBackend(player_client=spec.split(":", 1)[1])]
+    if spec == "yt-dlp":
+        return [YtDlpBackend()]
+    if spec.startswith("cobalt:"):
+        return [CobaltBackend(spec.split(":", 1)[1], timeout=config.race_timeout)]
+    if spec.startswith("piped:"):
+        return [PipedBackend(spec.split(":", 1)[1], timeout=config.race_timeout)]
+    if spec.startswith("invidious:"):
+        return [InvidiousBackend(spec.split(":", 1)[1], timeout=config.race_timeout)]
+    raise typer.BadParameter(f"Unknown backend spec: {backend_spec}")
+
+
+def _history_store() -> HistoryStore:
+    return HistoryStore(resolve_paths().state_dir / "history.json")
+
+
+def _download_single_url(
+    url: str,
+    *,
+    backends: list[BackendProvider],
+    config: UserConfig,
+    interactive: bool,
+    show_race: bool,
+    quality_override: str | None,
+    mp3_mode: bool,
+    bitrate_override: int | None,
+    output_mode_override: OutputMode | None,
+    console: Console,
+) -> BatchItemResult:
+    race_report = None
+    active_backend = backends[0]
+    if not config.no_race and len(backends) > 1:
+        race_report = race_backends(
+            backends,
+            url,
+            timeout=config.race_timeout,
+            measure_throughput=False,
+        )
+        if show_race:
+            render_race_table(race_report, console=console)
+        if race_report.winner is not None:
+            for b in backends:
+                if b.name == race_report.winner.backend_name:
+                    active_backend = b
+                    break
+
+    info = active_backend.resolve(url)
+    if interactive and quality_override is None and not mp3_mode:
+        selection = pick_format(info, console=console)
+    else:
+        preset = "mp3" if mp3_mode else (quality_override or config.default_quality)
+        mode: OutputMode | None = output_mode_override
+        if mp3_mode:
+            mode = "audio_only"
+        elif mode is None:
+            mode = config.default_output_mode
+        selection = select_by_preset(
+            info,
+            preset,
+            output_mode=mode,
+            mp3_bitrate_kbps=bitrate_override or config.default_mp3_bitrate,
+        )
+
+    output_dir = config.output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stem = output_dir / render_filename_stem(config.filename_template, info)
+    metadata = MediaMetadata(title=info.title, artist=info.uploader, year=info.upload_year)
+
+    video_path: Path | None = None
+    audio_path: Path | None = None
+    progressive_path: Path | None = None
+    total_bytes = 0
+    winning_backend = active_backend.name
+
+    with DownloadReporter(console=console) as reporter:
+        if selection.video is not None:
+            video_path = Path(f"{stem}.video.{selection.video.ext}")
+            ref = selection.video.to_stream_ref(info.url)
+            reporter.add_stream(
+                "video",
+                f"Video {selection.video.resolution_label}",
+                backend_name=active_backend.name,
+                total_bytes=selection.video.filesize,
+            )
+            res, winning_backend = download_with_fallback(
+                backends,
+                info.url,
+                video_path,
+                ref,
+                on_fallback=lambda f, n, e: reporter.notice_fallback(f, n, str(e)),
+                progress_cb=lambda c, t: reporter.update("video", c, t),
+                measure_throughput=not config.no_race,
+                timeout=config.race_timeout,
+            )
+            total_bytes += res.bytes_downloaded
+
+        if selection.audio is not None:
+            audio_path = Path(f"{stem}.audio.{selection.audio.ext}")
+            ref = selection.audio.to_stream_ref(info.url)
+            reporter.add_stream(
+                "audio",
+                f"Audio {int(round(selection.audio.abr_kbps or 0))}k",
+                backend_name=winning_backend,
+                total_bytes=selection.audio.filesize,
+            )
+            res, winning_backend = download_with_fallback(
+                backends,
+                info.url,
+                audio_path,
+                ref,
+                on_fallback=lambda f, n, e: reporter.notice_fallback(f, n, str(e)),
+                progress_cb=lambda c, t: reporter.update("audio", c, t),
+                measure_throughput=not config.no_race,
+                timeout=config.race_timeout,
+            )
+            total_bytes += res.bytes_downloaded
+
+        if selection.progressive is not None:
+            progressive_path = Path(f"{stem}.{selection.progressive.ext}")
+            ref = selection.progressive.to_stream_ref(info.url)
+            reporter.add_stream(
+                "media",
+                f"Media {selection.progressive.resolution_label}",
+                backend_name=winning_backend,
+                total_bytes=selection.progressive.filesize,
+            )
+            res, winning_backend = download_with_fallback(
+                backends,
+                info.url,
+                progressive_path,
+                ref,
+                on_fallback=lambda f, n, e: reporter.notice_fallback(f, n, str(e)),
+                progress_cb=lambda c, t: reporter.update("media", c, t),
+                measure_throughput=not config.no_race,
+                timeout=config.race_timeout,
+            )
+            total_bytes += res.bytes_downloaded
+
+        reporter.notice_postprocess("Processing final output(s) with ffmpeg...")
+        outputs = process_outputs(
+            output_mode=selection.output_mode,
+            output_stem=stem,
+            video_path=video_path,
+            audio_path=audio_path,
+            progressive_path=progressive_path,
+            mp3_bitrate_kbps=selection.mp3_bitrate_kbps,
+            metadata=metadata,
+        )
+
+    _history_store().record(
+        source_url=info.url,
+        title=info.title,
+        output_paths=outputs,
+        backend_name=winning_backend,
+        status="completed",
+        bytes_downloaded=total_bytes,
+        total_size=total_bytes,
+    )
+    return BatchItemResult(
+        url=info.url,
+        ok=True,
+        outputs=tuple(str(p) for p in outputs),
+        backend=winning_backend,
+    )
+
+
+@app.command()
+def download(
+    urls: Annotated[list[str], typer.Argument(help="One or more YouTube video or playlist URLs.")],
+    mp3: Annotated[bool, typer.Option("--mp3", help="Download audio only and convert to MP3.")] = False,
+    quality: Annotated[
+        str | None,
+        typer.Option("--quality", help="Preset quality (e.g. best, 1080p, 720p, mp3-320)."),
+    ] = None,
+    audio_bitrate: Annotated[
+        int | None,
+        typer.Option("--audio-bitrate", help="MP3 bitrate in kbps (128, 192, 320)."),
+    ] = None,
+    merge: Annotated[
+        bool,
+        typer.Option("--merge", help="Merge video and audio into a single file."),
+    ] = False,
+    separate: Annotated[
+        bool,
+        typer.Option("--separate", "--both", help="Save merged video AND a separate MP3 file."),
+    ] = False,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Target output directory."),
+    ] = None,
+    no_race: Annotated[
+        bool,
+        typer.Option("--no-race", help="Skip backend speed racing and use the first backend."),
+    ] = False,
+    show_race: Annotated[
+        bool,
+        typer.Option("--show-race", help="Display backend race timings table."),
+    ] = False,
+    backend: Annotated[
+        str | None,
+        typer.Option("--backend", help="Force a specific backend (e.g. yt-dlp:ios)."),
+    ] = None,
+    playlist_start: Annotated[
+        int | None,
+        typer.Option("--playlist-start", help="1-based start index for playlists."),
+    ] = None,
+    playlist_end: Annotated[
+        int | None,
+        typer.Option("--playlist-end", help="1-based inclusive end index for playlists."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured JSON summary to stdout."),
+    ] = False,
+) -> None:
+    """Download one or more YouTube videos/playlists with racing and resumability."""
+    if merge and separate:
+        typer.echo("Error: Options --merge and --separate are mutually exclusive.", err=True)
+        raise typer.Exit(code=2)
+
+    output_mode_override: OutputMode | None = None
+    if separate:
+        output_mode_override = "both"
+    elif merge:
+        output_mode_override = "merge"
+
+    cfg = load_config().with_overrides(
+        output_dir=output,
+        no_race=True if no_race else None,
+    )
+    backends = _select_backends(cfg, backend)
+    expanded = expand_urls(urls, start=playlist_start, end=playlist_end)
+    console = Console(stderr=json_output)
+    interactive = not json_output and quality is None and not mp3 and len(expanded) == 1
+
+    def _handle(target_url: str) -> BatchItemResult:
+        try:
+            return _download_single_url(
+                target_url,
+                backends=backends,
+                config=cfg,
+                interactive=interactive,
+                show_race=show_race,
+                quality_override=quality,
+                mp3_mode=mp3,
+                bitrate_override=audio_bitrate,
+                output_mode_override=output_mode_override,
+                console=console,
+            )
+        except SelectionCancelled:
+            return BatchItemResult(url=target_url, ok=False, error="Cancelled by user.")
+
+    results = run_batch(expanded, _handle)
+    if json_output:
+        typer.echo(json.dumps([r.to_dict() for r in results], indent=2))
+    else:
+        for item in results:
+            if item.ok:
+                console.print(f"[green]OK[/green] {item.url} -> {', '.join(item.outputs)}")
+            else:
+                console.print(f"[red]FAILED[/red] {item.url}: {item.error}")
+
+    if any(not r.ok for r in results):
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def resume(
+    directory: Annotated[
+        Path | None,
+        typer.Option("--dir", help="Directory to scan for incomplete .ytdl.json jobs."),
+    ] = None,
+) -> None:
+    """List and interactively resume incomplete downloads."""
+    target_dir = load_config().output_dir if directory is None else directory
+    items = list_incomplete_states(target_dir)
+    if not items:
+        typer.echo(f"No incomplete downloads found in {target_dir}.")
+        return
+    state_path = pick_incomplete_state(items)
+    result = resume_from_state(state_path)
+    typer.echo(f"Resumed {result.target_path} ({result.status}).")
+
+
+@app.command()
+def history(
+    clear: Annotated[bool, typer.Option("--clear", help="Clear recorded history.")] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit history entries as JSON."),
+    ] = False,
+) -> None:
+    """Display or clear local download history."""
+    store = _history_store()
+    if clear:
+        store.clear()
+        typer.echo("History cleared.")
+        return
+    entries = store.list_entries()
+    if json_output:
+        typer.echo(json.dumps([e.to_dict() for e in entries], indent=2))
+    else:
+        render_history_table(entries)
+
+
+@config_app.command("path")
+def config_path() -> None:
+    """Print the resolved config.toml path."""
+    typer.echo(str(config_file_path()))
+
+
+@config_app.command("show")
+def config_show() -> None:
+    """Print the effective configuration as JSON."""
+    cfg = load_config()
+    payload = {
+        "output_dir": str(cfg.output_dir),
+        "filename_template": cfg.filename_template,
+        "default_quality": cfg.default_quality,
+        "default_mp3_bitrate": cfg.default_mp3_bitrate,
+        "default_output_mode": cfg.default_output_mode,
+        "ytdlp_clients": list(cfg.ytdlp_clients),
+        "cobalt_instances": list(cfg.cobalt_instances),
+        "piped_instances": list(cfg.piped_instances),
+        "invidious_instances": list(cfg.invidious_instances),
+        "race_timeout": cfg.race_timeout,
+        "no_race": cfg.no_race,
+    }
+    typer.echo(json.dumps(payload, indent=2))
+
+
+@config_app.command("edit")
+def config_edit() -> None:
+    """Create config.toml if missing and open it in $EDITOR."""
+    path = config_file_path()
+    if not path.exists():
+        save_config(UserConfig(), path)
+    editor = os.environ.get("EDITOR", "vi")
+    subprocess.run([*shlex.split(editor), str(path)], check=False)

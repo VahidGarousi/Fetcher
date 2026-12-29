@@ -1,0 +1,143 @@
+"""Tests for TOML config, filename templating, playlists, batch isolation, and CLI wiring."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+
+from typer.testing import CliRunner
+
+from ytdl import cli
+from ytdl.config import (
+    UserConfig,
+    load_config,
+    render_filename_stem,
+    sanitize_filename,
+    save_config,
+)
+from ytdl.models import VideoInfo
+from ytdl.playlist import BatchItemResult, expand_playlist_url, is_playlist_url, run_batch
+
+runner = CliRunner()
+
+
+def test_config_roundtrip_and_cli_override(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    saved = UserConfig(
+        output_dir=tmp_path / "music",
+        filename_template="{uploader} - {title}",
+        default_quality="720p",
+        default_mp3_bitrate=128,
+        default_output_mode="both",
+        ytdlp_clients=("default", "ios"),
+        cobalt_instances=("https://cobalt.example",),
+    )
+    save_config(saved, cfg_path)
+
+    loaded = load_config(cfg_path)
+    assert loaded.output_dir == tmp_path / "music"
+    assert loaded.default_mp3_bitrate == 128
+    assert loaded.cobalt_instances == ("https://cobalt.example",)
+
+    overridden = loaded.with_overrides(mp3_bitrate=320)
+    assert overridden.default_mp3_bitrate == 320
+    assert overridden.output_dir == tmp_path / "music"
+
+
+def test_filename_sanitization_and_template() -> None:
+    info = VideoInfo(
+        video_id="abc123",
+        title='How/Why: Best *Video*?  <Demo>',
+        url="https://youtube.com/watch?v=abc123",
+        formats=(),
+        backend_name="yt-dlp",
+        uploader="Creator",
+        upload_year=2026,
+    )
+    assert sanitize_filename('a/b:c*d?"e') == "a_b_c_d__e"
+    stem = render_filename_stem("{title} [{id}]", info)
+    assert "/" not in stem
+    assert ":" not in stem
+    assert stem.endswith("[abc123]")
+
+
+def test_playlist_detection_expansion_and_range() -> None:
+    assert is_playlist_url("https://www.youtube.com/playlist?list=PL123")
+    assert not is_playlist_url("https://www.youtube.com/watch?v=abc123")
+
+    payload = {
+        "entries": [
+            {"id": "1", "url": "vid1"},
+            {"id": "2", "url": "https://www.youtube.com/watch?v=vid2"},
+            {"id": "3", "url": "vid3"},
+        ]
+    }
+
+    def fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout=json.dumps(payload), stderr=""
+        )
+
+    urls = expand_playlist_url(
+        "https://www.youtube.com/playlist?list=PL123",
+        start=2,
+        end=3,
+        runner=fake_runner,
+    )
+    assert urls == [
+        "https://www.youtube.com/watch?v=vid2",
+        "https://www.youtube.com/watch?v=vid3",
+    ]
+
+
+def test_run_batch_isolates_failures() -> None:
+    def handler(url: str) -> BatchItemResult:
+        if "bad" in url:
+            raise RuntimeError("boom")
+        return BatchItemResult(url=url, ok=True, outputs=(f"{url}.mp4",))
+
+    results = run_batch(["ok1", "bad2", "ok3"], handler)
+    assert [r.ok for r in results] == [True, False, True]
+    assert results[1].error == "boom"
+
+
+def test_cli_config_and_history_commands(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("YTDL_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("YTDL_STATE_DIR", str(tmp_path / "state"))
+
+    path_res = runner.invoke(cli.app, ["config", "path"])
+    assert path_res.exit_code == 0
+    assert str(tmp_path / "cfg" / "config.toml") in path_res.stdout
+
+    show_res = runner.invoke(cli.app, ["config", "show"])
+    assert show_res.exit_code == 0
+    assert json.loads(show_res.stdout)["default_mp3_bitrate"] == 192
+
+    hist_res = runner.invoke(cli.app, ["history", "--json"])
+    assert hist_res.exit_code == 0
+    assert json.loads(hist_res.stdout) == []
+
+
+def test_cli_download_json_mode(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("YTDL_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("YTDL_STATE_DIR", str(tmp_path / "state"))
+
+    def fake_download(url: str, **kwargs) -> BatchItemResult:
+        return BatchItemResult(
+            url=url,
+            ok=True,
+            outputs=(str(tmp_path / "demo.mp4"),),
+            backend="yt-dlp",
+        )
+
+    monkeypatch.setattr(cli, "_download_single_url", fake_download)
+    result = runner.invoke(
+        cli.app,
+        ["download", "https://www.youtube.com/watch?v=abc123", "--quality", "1080p", "--json"],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert len(payload) == 1
+    assert payload[0]["ok"] is True
+    assert payload[0]["backend"] == "yt-dlp"
