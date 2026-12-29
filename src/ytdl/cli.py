@@ -70,6 +70,23 @@ def _launch_tui(initial_url: str = "") -> None:
     YtdlApp(initial_url=initial_url).run()
 
 
+def _launch_web(
+    initial_url: str = "",
+    *,
+    port: int = 0,
+    browser: str | None = None,
+    auto_open: bool = True,
+) -> None:
+    from ytdl.web_server import serve_web_ui
+
+    serve_web_ui(
+        initial_url=initial_url,
+        port=port,
+        preferred_browser=browser,
+        auto_open=auto_open,
+    )
+
+
 def _version_callback(value: bool) -> None:
     if value:
         typer.echo(f"ytdl {__version__}")
@@ -108,7 +125,7 @@ def main(
     logging.getLogger(LOGGER_NAME).debug("Initialized CLI (version %s)", __version__)
     if ctx.invoked_subcommand is None:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            _launch_tui()
+            _launch_web()
         else:
             typer.echo(ctx.get_help())
 
@@ -476,6 +493,34 @@ def download(
 
 
 @app.command()
+def web(
+    url: Annotated[
+        str | None,
+        typer.Argument(help="Optional YouTube URL to prefill and fetch immediately."),
+    ] = None,
+    browser: Annotated[
+        str | None,
+        typer.Option("--browser", help="Open in a specific browser (firefox, chrome, chromium, brave)."),
+    ] = None,
+    port: Annotated[
+        int,
+        typer.Option("--port", help="Local port to bind on 127.0.0.1 (0 picks a free port)."),
+    ] = 0,
+    no_open: Annotated[
+        bool,
+        typer.Option("--no-open", help="Do not automatically open the browser tab."),
+    ] = False,
+) -> None:
+    """Open the Light & Dark ytdl Web Studio in Firefox or Chrome."""
+    _launch_web(
+        initial_url=url or "",
+        port=port,
+        browser=browser,
+        auto_open=not no_open,
+    )
+
+
+@app.command()
 def tui(
     url: Annotated[
         str | None,
@@ -610,9 +655,9 @@ def config_edit() -> None:
 
 
 def run(argv: list[str] | None = None) -> None:
-    """Console entrypoint routing bare URLs straight into the TUI."""
+    """Console entrypoint routing bare URLs straight into the Web Studio."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0].startswith(("http://", "https://")):
-        _launch_tui(initial_url=args[0])
+        _launch_web(initial_url=args[0])
         return
     app()

@@ -271,7 +271,9 @@ def test_auth_modal_api_instance_parser_and_bare_url_routing(monkeypatch) -> Non
         _parse_api_instance("not-a-url")
 
     launched: list[str] = []
-    monkeypatch.setattr(cli, "_launch_tui", lambda initial_url="": launched.append(initial_url))
+    monkeypatch.setattr(
+        cli, "_launch_web", lambda initial_url="", **kwargs: launched.append(initial_url)
+    )
     cli.run(["https://youtu.be/2kkvXR-J45E"])
     assert launched == ["https://youtu.be/2kkvXR-J45E"]
 
