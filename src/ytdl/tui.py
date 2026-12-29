@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 import time
 
+from rich.text import Text
 from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -55,9 +56,26 @@ from ytdl.picker import (
 from ytdl.racer import download_with_fallback, race_backends
 
 NO_VIDEO_KEY = "__none__"
-COMPACT_WIDTH_THRESHOLD = 92
-COMPACT_HEIGHT_THRESHOLD = 30
+NARROW_WIDTH_THRESHOLD = 92
 PROGRESS_THROTTLE_SECONDS = 0.1
+_SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+_SHIMMER_WIDTH = 28
+
+
+def _shimmer_bar(tick: int, label: str) -> str:
+    pos = (tick * 2) % _SHIMMER_WIDTH
+    chars = []
+    for idx in range(_SHIMMER_WIDTH):
+        dist = min((idx - pos) % _SHIMMER_WIDTH, (pos - idx) % _SHIMMER_WIDTH)
+        if dist == 0:
+            chars.append("█")
+        elif dist <= 2:
+            chars.append("▓")
+        elif dist <= 4:
+            chars.append("▒")
+        else:
+            chars.append("░")
+    return f"{''.join(chars)}  {label}"
 
 
 @dataclass(frozen=True)
@@ -287,18 +305,18 @@ class YtdlApp(App[None]):
     #pickers {
         layout: horizontal;
         height: 1fr;
-        min-height: 7;
+        min-height: 10;
         margin-top: 0;
     }
-    Screen.compact #pickers {
+    Screen.narrow #pickers {
         layout: vertical;
         height: auto;
-        min-height: 12;
+        min-height: 20;
     }
     .picker-panel {
         width: 1fr;
         height: 100%;
-        min-height: 6;
+        min-height: 10;
         border: round $accent;
         padding: 0 1;
         margin-right: 1;
@@ -306,8 +324,9 @@ class YtdlApp(App[None]):
     .picker-panel.last {
         margin-right: 0;
     }
-    Screen.compact .picker-panel {
-        height: 6;
+    Screen.narrow .picker-panel {
+        height: 10;
+        min-height: 10;
         margin-right: 0;
     }
     .panel-title {
@@ -315,7 +334,7 @@ class YtdlApp(App[None]):
         color: $accent;
     }
     #video-filters {
-        height: auto;
+        height: 1;
         margin-bottom: 0;
     }
     .filter-btn {
@@ -328,9 +347,14 @@ class YtdlApp(App[None]):
     #audio-hint {
         color: $success;
         height: auto;
+        display: none;
+    }
+    #audio-hint.visible {
+        display: block;
     }
     OptionList {
         height: 1fr;
+        min-height: 4;
     }
     #output-bar {
         layout: horizontal;
@@ -339,7 +363,7 @@ class YtdlApp(App[None]):
         border: round $panel;
         align-vertical: middle;
     }
-    Screen.compact #output-bar {
+    Screen.narrow #output-bar {
         layout: vertical;
     }
     #output-mode-set {
@@ -349,10 +373,11 @@ class YtdlApp(App[None]):
         border: none;
         padding: 0;
     }
-    Screen.compact #output-mode-set {
+    Screen.narrow #output-mode-set {
         layout: vertical;
     }
     #output-mode-set RadioButton {
+        width: auto;
         margin-right: 2;
     }
     #download-btn {
@@ -425,6 +450,10 @@ class YtdlApp(App[None]):
         self._selected_audio_idx: int = 0
         self._video_filter: VideoFilter = "all"
         self._is_downloading = False
+        self._is_fetching = False
+        self._fetch_started_at: float = 0.0
+        self._shimmer_tick: int = 0
+        self._shimmer_timer = None
         self._incomplete_paths: list[Path] = []
         self._last_progress_emit: dict[str, float] = {}
 
@@ -517,22 +546,22 @@ class YtdlApp(App[None]):
                 yield DataTable(id="history-table")
         yield Footer()
 
-    def _apply_responsive_class(self) -> None:
-        compact = (
-            self.size.width < COMPACT_WIDTH_THRESHOLD
-            or self.size.height < COMPACT_HEIGHT_THRESHOLD
-        )
-        self.screen.set_class(compact, "compact")
+    def _apply_responsive_class(self, width: int | None = None) -> None:
+        current_width = self.size.width if width is None else width
+        narrow = current_width < NARROW_WIDTH_THRESHOLD
+        changed = self.screen.has_class("narrow") != narrow
+        self.screen.set_class(narrow, "narrow")
+        if changed:
+            self.screen.refresh(layout=True)
 
     def on_mount(self) -> None:
-        self._apply_responsive_class()
+        self._apply_responsive_class(self.size.width)
         self._load_history_tables()
         if self._initial_url.strip():
             self.action_fetch()
 
     def on_resize(self, event: events.Resize) -> None:
-        del event
-        self._apply_responsive_class()
+        self._apply_responsive_class(event.size.width)
 
     def _history_store(self) -> HistoryStore:
         return HistoryStore(resolve_paths().state_dir / "history.json")
@@ -573,10 +602,44 @@ class YtdlApp(App[None]):
     def _set_status(self, message: str) -> None:
         self.query_one("#status-line", Static).update(message)
 
+    def _render_shimmer_frame(self) -> None:
+        elapsed = time.monotonic() - self._fetch_started_at
+        spinner = _SPINNER_FRAMES[self._shimmer_tick % len(_SPINNER_FRAMES)]
+        self.query_one("#video-meta", Static).update(
+            f"{spinner} Fetching video & audio formats from YouTube... ({elapsed:.1f}s)"
+        )
+        vlist = self.query_one("#video-list", OptionList)
+        vlist.clear_options()
+        for row_idx in range(4):
+            label = "loading video formats..." if row_idx == 0 else "resolving quality & size..."
+            vlist.add_option(Option(_shimmer_bar(self._shimmer_tick + row_idx * 2, label)))
+        alist = self.query_one("#audio-list", OptionList)
+        alist.clear_options()
+        for row_idx in range(3):
+            label = "loading audio / MP3 tracks..." if row_idx == 0 else "checking bitrates..."
+            alist.add_option(Option(_shimmer_bar(self._shimmer_tick + row_idx * 2 + 1, label)))
+
+    def _tick_shimmer(self) -> None:
+        if not self._is_fetching:
+            return
+        self._shimmer_tick += 1
+        self._render_shimmer_frame()
+
     def _set_loading(self, loading: bool) -> None:
+        self._is_fetching = loading
         spinner = self.query_one("#fetch-spinner", LoadingIndicator)
         spinner.set_class(loading, "visible")
         self.query_one("#fetch-btn", Button).disabled = loading
+        if loading:
+            self._fetch_started_at = time.monotonic()
+            self._shimmer_tick = 0
+            self._render_shimmer_frame()
+            if self._shimmer_timer is None:
+                self._shimmer_timer = self.set_interval(0.12, self._tick_shimmer)
+            else:
+                self._shimmer_timer.resume()
+        elif self._shimmer_timer is not None:
+            self._shimmer_timer.pause()
 
     def _current_output_mode(self) -> OutputMode:
         radio = self.query_one("#output-mode-set", RadioSet)
@@ -744,9 +807,11 @@ class YtdlApp(App[None]):
                 hint.update("Video already has sound — no separate audio needed.")
             else:
                 hint.update("MP3 will be extracted from this video (no extra download).")
+            hint.set_class(True, "visible")
         else:
             alist.disabled = False
             hint.update("")
+            hint.set_class(False, "visible")
 
     def _populate_video_list(self, info: VideoInfo) -> None:
         vlist = self.query_one("#video-list", OptionList)
@@ -760,7 +825,7 @@ class YtdlApp(App[None]):
                 f"{format_bytes(fmt.filesize):>8} [{kind_tag}]"
             )
             self._video_choices.append(fmt)
-            vlist.add_option(Option(label, id=fmt.format_id))
+            vlist.add_option(Option(Text(label), id=fmt.format_id))
         if self._video_filter == "all":
             self._video_choices.append(None)
             vlist.add_option(Option("Audio only (skip video)", id=NO_VIDEO_KEY))
@@ -806,7 +871,7 @@ class YtdlApp(App[None]):
             label = f"{abr:<6} {fmt.codec_label:<7} {fmt.ext:<4} {format_bytes(fmt.filesize):>8}{lang}"
             key = f"audio-{fmt.format_id}"
             self._audio_choices.append(AudioChoice(key=key, fmt=fmt, mp3_bitrate_kbps=192))
-            alist.add_option(Option(label, id=key))
+            alist.add_option(Option(Text(label), id=key))
         alist.highlighted = 0
         self._selected_audio_idx = 0
         self._sync_audio_panel_state()
@@ -848,6 +913,12 @@ class YtdlApp(App[None]):
             )
         except Exception as exc:
             self.call_from_thread(self._set_loading, False)
+            self.call_from_thread(self.query_one("#video-list", OptionList).clear_options)
+            self.call_from_thread(self.query_one("#audio-list", OptionList).clear_options)
+            self.call_from_thread(
+                self.query_one("#video-meta", Static).update,
+                f"Could not fetch formats: {exc}",
+            )
             self.call_from_thread(self._set_status, f"Fetch failed: {exc}")
 
     def _emit_progress_throttled(
