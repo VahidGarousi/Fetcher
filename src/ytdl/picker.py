@@ -13,7 +13,19 @@ from rich.table import Table
 from ytdl.models import MediaFormat, VideoInfo
 
 OutputMode = Literal["merge", "audio_only", "both"]
+VideoFilter = Literal["all", "with_sound", "video_only"]
 InputFn = Callable[[str], str]
+
+
+def filter_video_formats(
+    info: VideoInfo, video_filter: VideoFilter = "all"
+) -> list[MediaFormat]:
+    """Filter available video streams by embedded audio presence."""
+    if video_filter == "with_sound":
+        return list(info.progressive_formats)
+    if video_filter == "video_only":
+        return list(info.video_formats)
+    return [*info.video_formats, *info.progressive_formats]
 
 
 class SelectionCancelled(Exception):

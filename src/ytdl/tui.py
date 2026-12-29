@@ -46,7 +46,12 @@ from ytdl.history import HistoryStore
 from ytdl.media import MediaMetadata, process_outputs
 from ytdl.models import MediaFormat, VideoInfo
 from ytdl.paths import resolve_paths
-from ytdl.picker import OutputMode, format_bytes
+from ytdl.picker import (
+    OutputMode,
+    VideoFilter,
+    filter_video_formats,
+    format_bytes,
+)
 from ytdl.racer import download_with_fallback, race_backends
 
 NO_VIDEO_KEY = "__none__"
@@ -309,6 +314,21 @@ class YtdlApp(App[None]):
         text-style: bold;
         color: $accent;
     }
+    #video-filters {
+        height: auto;
+        margin-bottom: 0;
+    }
+    .filter-btn {
+        min-width: 8;
+        height: 1;
+        border: none;
+        margin-right: 1;
+        padding: 0 1;
+    }
+    #audio-hint {
+        color: $success;
+        height: auto;
+    }
     OptionList {
         height: 1fr;
     }
@@ -403,6 +423,7 @@ class YtdlApp(App[None]):
         self._audio_choices: list[AudioChoice] = []
         self._selected_video_idx: int = 0
         self._selected_audio_idx: int = 0
+        self._video_filter: VideoFilter = "all"
         self._is_downloading = False
         self._incomplete_paths: list[Path] = []
         self._last_progress_emit: dict[str, float] = {}
@@ -431,9 +452,20 @@ class YtdlApp(App[None]):
                     with Container(id="pickers"):
                         with Vertical(classes="picker-panel"):
                             yield Label("1. VIDEO QUALITY", classes="panel-title")
+                            with Horizontal(id="video-filters"):
+                                yield Button(
+                                    "All", id="filter-all", variant="primary", classes="filter-btn"
+                                )
+                                yield Button(
+                                    "With sound", id="filter-with_sound", classes="filter-btn"
+                                )
+                                yield Button(
+                                    "Video only", id="filter-video_only", classes="filter-btn"
+                                )
                             yield OptionList(id="video-list")
                         with Vertical(classes="picker-panel last"):
                             yield Label("2. AUDIO / MP3", classes="panel-title")
+                            yield Static("", id="audio-hint", markup=False)
                             yield OptionList(id="audio-list")
 
                     with Container(id="output-bar"):
@@ -664,10 +696,78 @@ class YtdlApp(App[None]):
     @on(OptionList.OptionSelected, "#video-list")
     def on_video_selected(self, event: OptionList.OptionSelected) -> None:
         self._selected_video_idx = event.option_index
+        self._sync_audio_panel_state()
 
     @on(OptionList.OptionHighlighted, "#video-list")
     def on_video_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         self._selected_video_idx = event.option_index
+        self._sync_audio_panel_state()
+
+    @on(RadioSet.Changed, "#output-mode-set")
+    def on_output_mode_changed(self) -> None:
+        self._sync_audio_panel_state()
+
+    @on(Button.Pressed, "#filter-all")
+    def on_filter_all(self) -> None:
+        self._set_video_filter("all")
+
+    @on(Button.Pressed, "#filter-with_sound")
+    def on_filter_with_sound(self) -> None:
+        self._set_video_filter("with_sound")
+
+    @on(Button.Pressed, "#filter-video_only")
+    def on_filter_video_only(self) -> None:
+        self._set_video_filter("video_only")
+
+    def _set_video_filter(self, video_filter: VideoFilter) -> None:
+        self._video_filter = video_filter
+        for fid in ("all", "with_sound", "video_only"):
+            btn = self.query_one(f"#filter-{fid}", Button)
+            btn.variant = "primary" if fid == video_filter else "default"
+        if self._video_info is not None:
+            self._populate_video_list(self._video_info)
+
+    def _selected_video_format(self) -> MediaFormat | None:
+        if 0 <= self._selected_video_idx < len(self._video_choices):
+            return self._video_choices[self._selected_video_idx]
+        return None
+
+    def _sync_audio_panel_state(self) -> None:
+        alist = self.query_one("#audio-list", OptionList)
+        hint = self.query_one("#audio-hint", Static)
+        video = self._selected_video_format()
+        mode = self._current_output_mode()
+
+        if video is not None and video.kind == "progressive":
+            alist.disabled = True
+            if mode == "merge":
+                hint.update("Video already has sound — no separate audio needed.")
+            else:
+                hint.update("MP3 will be extracted from this video (no extra download).")
+        else:
+            alist.disabled = False
+            hint.update("")
+
+    def _populate_video_list(self, info: VideoInfo) -> None:
+        vlist = self.query_one("#video-list", OptionList)
+        vlist.clear_options()
+        self._video_choices = []
+        filtered = filter_video_formats(info, self._video_filter)
+        for fmt in filtered:
+            kind_tag = "no sound" if fmt.kind == "video" else "with sound"
+            label = (
+                f"{fmt.resolution_label:<8} {fmt.codec_label:<7} {fmt.ext:<4} "
+                f"{format_bytes(fmt.filesize):>8} [{kind_tag}]"
+            )
+            self._video_choices.append(fmt)
+            vlist.add_option(Option(label, id=fmt.format_id))
+        if self._video_filter == "all":
+            self._video_choices.append(None)
+            vlist.add_option(Option("Audio only (skip video)", id=NO_VIDEO_KEY))
+        if self._video_choices:
+            vlist.highlighted = 0
+        self._selected_video_idx = 0
+        self._sync_audio_panel_state()
 
     @on(OptionList.OptionSelected, "#audio-list")
     def on_audio_selected(self, event: OptionList.OptionSelected) -> None:
@@ -686,21 +786,7 @@ class YtdlApp(App[None]):
         )
         self.query_one("#video-meta", Static).update(meta)
 
-        vlist = self.query_one("#video-list", OptionList)
-        vlist.clear_options()
-        self._video_choices = []
-        for fmt in [*info.video_formats, *info.progressive_formats]:
-            kind_tag = "video" if fmt.kind == "video" else "combined"
-            label = (
-                f"{fmt.resolution_label:<8} {fmt.codec_label:<7} {fmt.ext:<4} "
-                f"{format_bytes(fmt.filesize):>8} ({kind_tag})"
-            )
-            self._video_choices.append(fmt)
-            vlist.add_option(Option(label, id=fmt.format_id))
-        self._video_choices.append(None)
-        vlist.add_option(Option("Audio only (skip video)", id=NO_VIDEO_KEY))
-        vlist.highlighted = 0
-        self._selected_video_idx = 0
+        self._populate_video_list(info)
 
         alist = self.query_one("#audio-list", OptionList)
         alist.clear_options()
@@ -723,6 +809,7 @@ class YtdlApp(App[None]):
             alist.add_option(Option(label, id=key))
         alist.highlighted = 0
         self._selected_audio_idx = 0
+        self._sync_audio_panel_state()
 
         self.query_one("#download-btn", Button).disabled = False
         self._set_status("Pick Video & Audio above, then press Download Now.")
@@ -875,13 +962,20 @@ class YtdlApp(App[None]):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 v_future = None
                 a_future = None
-                if selected_video is not None and mode != "audio_only":
-                    if selected_video.kind == "progressive":
+                has_embedded_sound = (
+                    selected_video is not None and selected_video.kind == "progressive"
+                )
+                if selected_video is not None and (mode != "audio_only" or has_embedded_sound):
+                    if has_embedded_sound:
                         progressive_path = Path(f"{stem}.{selected_video.ext}")
                     else:
                         video_path = Path(f"{stem}.video.{selected_video.ext}")
                     v_future = pool.submit(_dl_video)
-                if selected_audio is not None and selected_audio.fmt is not None:
+                if (
+                    not has_embedded_sound
+                    and selected_audio is not None
+                    and selected_audio.fmt is not None
+                ):
                     if video_path is not None or mode in {"audio_only", "both"}:
                         audio_path = Path(f"{stem}.audio.{selected_audio.fmt.ext}")
                         a_future = pool.submit(_dl_audio)
@@ -897,6 +991,10 @@ class YtdlApp(App[None]):
                     total_bytes += a_bytes
                     self.call_from_thread(
                         self.query_one("#audio-detail", Static).update, "Done"
+                    )
+                elif has_embedded_sound:
+                    self.call_from_thread(
+                        self.query_one("#audio-detail", Static).update, "Included"
                     )
 
             self.call_from_thread(self._set_status, "Merging / converting with ffmpeg...")
