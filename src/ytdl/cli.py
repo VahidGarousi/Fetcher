@@ -45,6 +45,7 @@ from ytdl.history import HistoryStore, pick_incomplete_state, render_history_tab
 from ytdl.logging_config import LOGGER_NAME, configure_logging
 from ytdl.media import MediaMetadata, process_outputs
 from ytdl.paths import resolve_paths
+from ytdl.models import ResolvedStream
 from ytdl.picker import (
     OutputMode,
     SelectionCancelled,
@@ -293,6 +294,14 @@ def _download_single_url(
                 info.url,
                 video_path,
                 ref,
+                prefetched_stream=ResolvedStream(
+                    url=selection.video.url,
+                    backend_name=selection.video.backend_name,
+                    format_id=selection.video.format_id,
+                    ext=selection.video.ext,
+                    filesize=selection.video.filesize,
+                    headers=dict(selection.video.http_headers),
+                ),
                 on_fallback=lambda f, n, e: reporter.notice_fallback(f, n, str(e)),
                 progress_cb=lambda c, t: reporter.update("video", c, t),
                 measure_throughput=not config.no_race,
@@ -314,6 +323,14 @@ def _download_single_url(
                 info.url,
                 audio_path,
                 ref,
+                prefetched_stream=ResolvedStream(
+                    url=selection.audio.url,
+                    backend_name=selection.audio.backend_name,
+                    format_id=selection.audio.format_id,
+                    ext=selection.audio.ext,
+                    filesize=selection.audio.filesize,
+                    headers=dict(selection.audio.http_headers),
+                ),
                 on_fallback=lambda f, n, e: reporter.notice_fallback(f, n, str(e)),
                 progress_cb=lambda c, t: reporter.update("audio", c, t),
                 measure_throughput=not config.no_race,
@@ -335,6 +352,14 @@ def _download_single_url(
                 info.url,
                 progressive_path,
                 ref,
+                prefetched_stream=ResolvedStream(
+                    url=selection.progressive.url,
+                    backend_name=selection.progressive.backend_name,
+                    format_id=selection.progressive.format_id,
+                    ext=selection.progressive.ext,
+                    filesize=selection.progressive.filesize,
+                    headers=dict(selection.progressive.http_headers),
+                ),
                 on_fallback=lambda f, n, e: reporter.notice_fallback(f, n, str(e)),
                 progress_cb=lambda c, t: reporter.update("media", c, t),
                 measure_throughput=not config.no_race,

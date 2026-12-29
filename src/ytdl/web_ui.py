@@ -804,7 +804,8 @@ _INDEX_HTML = r"""<!doctype html>
       }
       for (const a of raw) {
         const abr = a.abr_kbps ? `${Math.round(a.abr_kbps)} kbps` : "Audio";
-        out.push({ key: `raw-${a.format_id}`, title: abr, sub: `${a.codec_label} • ${a.ext}${a.language ? " • " + a.language : ""}`, size: a.filesize, format_id: a.format_id, mp3_bitrate: 192 });
+        const drc = a.is_drc ? " • DRC" : "";
+        out.push({ key: `raw-${a.format_id}`, title: abr, sub: `${a.codec_label} • ${a.ext}${a.language ? " • " + a.language : ""}${drc}`, size: a.filesize, format_id: a.format_id, mp3_bitrate: 192 });
       }
       return out;
     }
