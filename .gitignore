@@ -11,9 +11,15 @@ build/
 
 # Local downloads & runtime state
 downloads/
+*.mkv
+*.mp4
+*.webm
+*.mp3
+*.m4a
 *.part
 *.ytdl
 *.ytdl.json
+cookies*.txt
 .env
 .env.*
 
