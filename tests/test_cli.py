@@ -145,3 +145,37 @@ def test_verbose_emits_debug_logs_without_breaking_json_stdout(monkeypatch) -> N
     # Stdout stays pure valid JSON even with --verbose enabled.
     payload = json.loads(result.stdout)
     assert len(payload) == 5
+
+
+def test_download_rejects_invalid_profile_and_conflicting_audio_flags() -> None:
+    bad_profile = runner.invoke(
+        cli.app, ["download", "https://youtube.com/watch?v=abc", "--profile", "ultra"]
+    )
+    assert bad_profile.exit_code == 2
+    assert "quality" in bad_profile.output
+
+    conflict = runner.invoke(
+        cli.app, ["download", "https://youtube.com/watch?v=abc", "--mp3", "--audio-copy"]
+    )
+    assert conflict.exit_code == 2
+    assert "mutually exclusive" in conflict.output
+
+
+def test_download_help_lists_profile_and_audio_copy() -> None:
+    result = runner.invoke(cli.app, ["download", "--help"])
+    assert result.exit_code == 0
+    assert "--profile" in result.stdout
+    assert "--audio-copy" in result.stdout
+    assert "--subs" in result.stdout
+    assert "--dual-subs" in result.stdout
+    assert "--embed-subs" in result.stdout
+    assert "--embed-chapters" in result.stdout
+    assert "--sub-bom" in result.stdout
+
+
+def test_download_rejects_invalid_sub_format() -> None:
+    result = runner.invoke(
+        cli.app, ["download", "https://youtube.com/watch?v=abc", "--sub-format", "ass"]
+    )
+    assert result.exit_code == 2
+    assert "srt" in result.output

@@ -1,0 +1,42 @@
+package dev.ytdl.desktop
+
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import dev.ytdl.shared.engine.UnixSocketEngine
+import dev.ytdl.shared.mvi.DownloaderIntent
+import dev.ytdl.shared.mvi.DownloaderStore
+import dev.ytdl.shared.theme.OmarchyPaletteReader
+import dev.ytdl.shared.ui.DownloaderApp
+
+fun main() = application {
+    val scope = rememberCoroutineScope()
+    val engine = remember { UnixSocketEngine() }
+    val store = remember { DownloaderStore(engine = engine, scope = scope) }
+    val state by store.state.collectAsState()
+    val palette = remember { OmarchyPaletteReader.readPalette() }
+    val sysLang = remember { OmarchyPaletteReader.readSystemLanguage() }
+
+    LaunchedEffect(Unit) {
+        store.dispatch(DownloaderIntent.Refresh)
+    }
+
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "ytdl",
+        state = rememberWindowState(width = 1040.dp, height = 680.dp),
+    ) {
+        DownloaderApp(
+            state = state,
+            onIntent = store::dispatch,
+            palette = palette,
+            systemLanguageCode = sysLang,
+        )
+    }
+}

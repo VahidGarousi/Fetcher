@@ -8,7 +8,16 @@ import httpx
 
 from ytdl.backends.registry import extract_youtube_video_id, request_json
 from ytdl.errors import BackendError, FormatNotFoundError
-from ytdl.models import MediaFormat, ProbeResult, ResolvedStream, StreamRef, VideoInfo
+from ytdl.models import (
+    MediaFormat,
+    ProbeResult,
+    ResolvedStream,
+    StreamRef,
+    VideoInfo,
+    match_fallback_format,
+    normalize_acodec_family,
+    normalize_vcodec_family,
+)
 
 
 class PipedBackend:
@@ -50,6 +59,8 @@ class PipedBackend:
             fmt_ext = str(raw.get("format") or "mp4").lower()
             if fmt_ext == "mpeg_4":
                 fmt_ext = "mp4"
+            vcodec = str(raw["codec"]) if raw.get("codec") else None
+            acodec = None if video_only else "aac"
             formats.append(
                 MediaFormat(
                     format_id=f"piped-v-{raw.get('itag', idx)}",
@@ -60,10 +71,12 @@ class PipedBackend:
                     width=int(raw["width"]) if raw.get("width") is not None else None,
                     height=int(raw["height"]) if raw.get("height") is not None else None,
                     fps=float(raw["fps"]) if raw.get("fps") is not None else None,
-                    vcodec=str(raw["codec"]) if raw.get("codec") else None,
-                    acodec=None if video_only else "aac",
+                    vcodec=vcodec,
+                    acodec=acodec,
                     tbr_kbps=(float(raw["bitrate"]) / 1000.0) if raw.get("bitrate") else None,
                     filesize=int(raw["contentLength"]) if raw.get("contentLength") else None,
+                    vcodec_family=normalize_vcodec_family(vcodec),
+                    acodec_family=normalize_acodec_family(acodec),
                 )
             )
 
@@ -74,6 +87,7 @@ class PipedBackend:
             if fmt_ext == "m4a":
                 fmt_ext = "m4a"
             bitrate_bps = raw.get("bitrate")
+            acodec = str(raw["codec"]) if raw.get("codec") else None
             formats.append(
                 MediaFormat(
                     format_id=f"piped-a-{raw.get('itag', idx)}",
@@ -81,9 +95,10 @@ class PipedBackend:
                     kind="audio",
                     url=str(raw["url"]),
                     backend_name=self.name,
-                    acodec=str(raw["codec"]) if raw.get("codec") else None,
+                    acodec=acodec,
                     abr_kbps=(float(bitrate_bps) / 1000.0) if bitrate_bps else None,
                     filesize=int(raw["contentLength"]) if raw.get("contentLength") else None,
+                    acodec_family=normalize_acodec_family(acodec),
                 )
             )
 
@@ -122,11 +137,7 @@ class PipedBackend:
             elapsed_ms = (time.monotonic() - started) * 1000.0
             match = None
             if stream_ref is not None:
-                match = next((f for f in info.formats if f.format_id == stream_ref.format_id), None)
-                if match is None and stream_ref.kind == "video" and stream_ref.height:
-                    match = next((f for f in info.video_formats if f.height == stream_ref.height), None)
-                if match is None and stream_ref.kind == "audio" and info.audio_formats:
-                    match = info.audio_formats[0]
+                match = match_fallback_format(info.formats, stream_ref)
             elif info.formats:
                 match = info.formats[0]
             resolved = (

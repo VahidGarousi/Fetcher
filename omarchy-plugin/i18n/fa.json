@@ -1,0 +1,9 @@
+{
+  "title": "دانلودر ytdl",
+  "tooltip_online": "سرویس ytdl متصل است",
+  "tooltip_offline": "سرویس ytdl خاموش است",
+  "active_prefix": "فعال / کل",
+  "daemon_offline": "سرویس پس‌زمینه خاموش است. روی شروع سرویس کلیک کنید.",
+  "open_app": "باز کردن برنامه",
+  "start_daemon": "شروع سرویس"
+}

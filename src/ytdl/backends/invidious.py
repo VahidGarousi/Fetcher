@@ -8,7 +8,17 @@ import httpx
 
 from ytdl.backends.registry import extract_youtube_video_id, request_json
 from ytdl.errors import BackendError, FormatNotFoundError
-from ytdl.models import FormatKind, MediaFormat, ProbeResult, ResolvedStream, StreamRef, VideoInfo
+from ytdl.models import (
+    FormatKind,
+    MediaFormat,
+    ProbeResult,
+    ResolvedStream,
+    StreamRef,
+    VideoInfo,
+    match_fallback_format,
+    normalize_acodec_family,
+    normalize_vcodec_family,
+)
 
 
 def _parse_height(resolution: str | None) -> int | None:
@@ -67,6 +77,8 @@ class InvidiousBackend:
             is_audio = mime.startswith("audio/")
             kind: FormatKind = "audio" if is_audio else "video"
             bitrate_bps = float(raw["bitrate"]) if raw.get("bitrate") else None
+            vcodec = None if is_audio else str(raw.get("encoding") or "")
+            acodec = str(raw.get("encoding") or "") if is_audio else None
             formats.append(
                 MediaFormat(
                     format_id=f"inv-adapt-{raw.get('itag', idx)}",
@@ -76,11 +88,13 @@ class InvidiousBackend:
                     backend_name=self.name,
                     height=None if is_audio else _parse_height(raw.get("resolution")),
                     fps=float(raw["fps"]) if raw.get("fps") is not None else None,
-                    vcodec=None if is_audio else str(raw.get("encoding") or ""),
-                    acodec=str(raw.get("encoding") or "") if is_audio else None,
+                    vcodec=vcodec,
+                    acodec=acodec,
                     abr_kbps=(bitrate_bps / 1000.0) if is_audio and bitrate_bps else None,
                     tbr_kbps=(bitrate_bps / 1000.0) if not is_audio and bitrate_bps else None,
                     filesize=int(raw["clen"]) if str(raw.get("clen", "")).isdigit() else None,
+                    vcodec_family=normalize_vcodec_family(vcodec),
+                    acodec_family=normalize_acodec_family(acodec),
                 )
             )
 
@@ -136,11 +150,7 @@ class InvidiousBackend:
             elapsed_ms = (time.monotonic() - started) * 1000.0
             match = None
             if stream_ref is not None:
-                match = next((f for f in info.formats if f.format_id == stream_ref.format_id), None)
-                if match is None and stream_ref.kind == "video" and stream_ref.height:
-                    match = next((f for f in info.video_formats if f.height == stream_ref.height), None)
-                if match is None and stream_ref.kind == "audio" and info.audio_formats:
-                    match = info.audio_formats[0]
+                match = match_fallback_format(info.formats, stream_ref)
             elif info.formats:
                 match = info.formats[0]
             resolved = (

@@ -16,12 +16,19 @@ from ytdl.errors import (
     classify_ytdlp_error,
 )
 from ytdl.models import (
+    Chapter,
     FormatKind,
     MediaFormat,
     ProbeResult,
     ResolvedStream,
     StreamRef,
+    SubtitleTrack,
+    SubtitleVariant,
     VideoInfo,
+    match_fallback_format,
+    normalize_acodec_family,
+    normalize_dynamic_range,
+    normalize_vcodec_family,
 )
 
 VALID_PLAYER_CLIENTS = ("default", "web", "ios", "android", "tv", "mweb")
@@ -63,6 +70,62 @@ def _parse_year(upload_date: str | None) -> int | None:
     return None
 
 
+def _normalize_subtitle_map(
+    raw_map: Any, *, is_auto: bool
+) -> tuple[SubtitleTrack, ...]:
+    if not isinstance(raw_map, dict):
+        return ()
+    tracks: list[SubtitleTrack] = []
+    for lang, raw_entries in raw_map.items():
+        if not isinstance(raw_entries, list):
+            continue
+        variants: list[SubtitleVariant] = []
+        track_name: str | None = None
+        for entry in raw_entries:
+            if not isinstance(entry, dict):
+                continue
+            url = entry.get("url")
+            ext = entry.get("ext")
+            if not url or not ext:
+                continue
+            name = str(entry["name"]) if entry.get("name") else None
+            if track_name is None and name is not None:
+                track_name = name
+            variants.append(SubtitleVariant(ext=str(ext).lower(), url=str(url), name=name))
+        if variants:
+            tracks.append(
+                SubtitleTrack(
+                    lang=str(lang),
+                    is_auto=is_auto,
+                    variants=tuple(variants),
+                    name=track_name,
+                )
+            )
+    return tuple(tracks)
+
+
+def _normalize_chapters(raw_chapters: Any) -> tuple[Chapter, ...]:
+    if not isinstance(raw_chapters, list):
+        return ()
+    chapters: list[Chapter] = []
+    for entry in raw_chapters:
+        if not isinstance(entry, dict):
+            continue
+        start = entry.get("start_time")
+        end = entry.get("end_time")
+        if start is None or end is None:
+            continue
+        chapters.append(
+            Chapter(
+                start_seconds=float(start),
+                end_seconds=float(end),
+                title=str(entry.get("title") or "").strip(),
+            )
+        )
+    chapters.sort(key=lambda c: (c.start_seconds, c.end_seconds))
+    return tuple(chapters)
+
+
 def normalize_ytdlp_info(
     payload: dict[str, Any],
     *,
@@ -81,9 +144,26 @@ def normalize_ytdlp_info(
             continue
         filesize = raw.get("filesize") or raw.get("filesize_approx")
         headers = dict(raw.get("http_headers") or {})
+        raw_format_id = str(raw.get("format_id", ""))
+        raw_note = str(raw["format_note"]) if raw.get("format_note") else None
+        raw_vcodec = str(raw["vcodec"]) if raw.get("vcodec") else None
+        raw_acodec = str(raw["acodec"]) if raw.get("acodec") else None
+        note_lower = (raw_note or "").lower()
+        lang_pref = raw.get("language_preference")
+        is_original_audio = kind in {"audio", "progressive"} and (
+            "original" in note_lower
+            or (isinstance(lang_pref, (int, float)) and lang_pref > 0)
+        )
+        is_drc = raw_format_id.lower().endswith("-drc") or "drc" in note_lower
+        dynamic_range = normalize_dynamic_range(
+            str(raw["dynamic_range"]) if raw.get("dynamic_range") else None
+        )
+        bit_depth = 10 if dynamic_range and dynamic_range != "SDR" else None
+        if raw.get("bit_depth") is not None:
+            bit_depth = int(raw["bit_depth"])
         formats.append(
             MediaFormat(
-                format_id=str(raw.get("format_id", "")),
+                format_id=raw_format_id,
                 ext=str(raw.get("ext") or "bin"),
                 kind=kind,
                 url=str(stream_url),
@@ -91,15 +171,26 @@ def normalize_ytdlp_info(
                 width=int(raw["width"]) if raw.get("width") is not None else None,
                 height=int(raw["height"]) if raw.get("height") is not None else None,
                 fps=float(raw["fps"]) if raw.get("fps") is not None else None,
-                vcodec=str(raw["vcodec"]) if raw.get("vcodec") else None,
-                acodec=str(raw["acodec"]) if raw.get("acodec") else None,
+                vcodec=raw_vcodec,
+                acodec=raw_acodec,
                 abr_kbps=float(raw["abr"]) if raw.get("abr") is not None else None,
                 tbr_kbps=float(raw["tbr"]) if raw.get("tbr") is not None else None,
                 filesize=int(filesize) if filesize is not None else None,
                 language=str(raw["language"]) if raw.get("language") else None,
-                note=str(raw["format_note"]) if raw.get("format_note") else None,
+                note=raw_note,
                 player_client=player_client,
                 http_headers=headers,
+                vcodec_family=normalize_vcodec_family(raw_vcodec),
+                acodec_family=normalize_acodec_family(raw_acodec),
+                dynamic_range=dynamic_range,
+                bit_depth=bit_depth,
+                sample_rate_hz=int(raw["asr"]) if raw.get("asr") is not None else None,
+                channels=(
+                    int(raw["audio_channels"]) if raw.get("audio_channels") is not None else None
+                ),
+                is_original_audio=is_original_audio,
+                is_drc=is_drc,
+                has_drm=bool(raw.get("has_drm", False)),
             )
         )
 
@@ -115,6 +206,11 @@ def normalize_ytdlp_info(
         uploader=str(payload["uploader"]) if payload.get("uploader") else None,
         upload_year=_parse_year(payload.get("upload_date")),
         thumbnail_url=str(payload["thumbnail"]) if payload.get("thumbnail") else None,
+        subtitles=_normalize_subtitle_map(payload.get("subtitles"), is_auto=False),
+        automatic_captions=_normalize_subtitle_map(
+            payload.get("automatic_captions"), is_auto=True
+        ),
+        chapters=_normalize_chapters(payload.get("chapters")),
     )
 
 
@@ -223,17 +319,7 @@ class YtDlpBackend:
             elapsed_ms = (time.monotonic() - started) * 1000.0
             resolved: ResolvedStream | None = None
             if stream_ref is not None:
-                match = next(
-                    (f for f in info.formats if f.format_id == stream_ref.format_id),
-                    None,
-                )
-                if match is None and stream_ref.kind == "video" and stream_ref.height:
-                    match = next(
-                        (f for f in info.video_formats if f.height == stream_ref.height),
-                        None,
-                    )
-                if match is None and stream_ref.kind == "audio" and info.audio_formats:
-                    match = info.audio_formats[0]
+                match = match_fallback_format(info.formats, stream_ref)
                 if match is None:
                     return ProbeResult(
                         backend_name=self.name,

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "vahid.downloader",
+  "name": "ytdl Downloader",
+  "version": "0.2.0",
+  "author": "Vahid Garousi",
+  "license": "MIT",
+  "description": "Quick download queue status, paste-to-queue, and launcher for the ytdl desktop app",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "ytdl Downloader",
+    "description": "Shows active ytdl queue count with quick add and open-app popup",
+    "category": "Tools",
+    "defaultSection": "right",
+    "allowMultiple": false
+  }
+}

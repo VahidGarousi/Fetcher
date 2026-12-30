@@ -1,0 +1,89 @@
+"""Tests for parallel segmented Range downloader, BandwidthLimiter, and category routing."""
+
+from pathlib import Path
+
+import httpx
+
+from ytdl.segmented import (
+    BandwidthLimiter,
+    SegmentedDownloader,
+    classify_category,
+    plan_segments,
+)
+
+
+def test_classify_category() -> None:
+    assert classify_category("https://example.com/movie.mp4?token=1") == "video"
+    assert classify_category("song.opus") == "audio"
+    assert classify_category("captions.fa.srt") == "subtitles"
+    assert classify_category("bundle.tar.gz") == "archives"
+    assert classify_category("manual.pdf") == "documents"
+    assert classify_category("app.AppImage") == "programs"
+    assert classify_category("https://example.com/file") == "other"
+
+
+def test_plan_segments_covers_exact_range() -> None:
+    ranges = plan_segments(1000, max_connections=4, min_segment_bytes=100)
+    assert len(ranges) == 4
+    assert ranges[0][0] == 0
+    assert ranges[-1][1] == 999
+    for prev, cur in zip(ranges, ranges[1:]):
+        assert prev[1] + 1 == cur[0]
+
+
+def test_bandwidth_limiter_throttles_token_bucket() -> None:
+    sleeps: list[float] = []
+    now = 0.0
+
+    def clock() -> float:
+        return now
+
+    limiter = BandwidthLimiter(bytes_per_sec=1000.0, sleep_fn=sleeps.append, clock_fn=clock)
+    limiter.consume(500)
+    limiter.consume(500)
+    assert len(sleeps) == 1
+    assert sleeps[0] == 0.5
+
+
+def test_segmented_downloader_parallel_range_and_single_stream_fallback(tmp_path: Path) -> None:
+    payload = bytes(range(256)) * 4096  # 1 MiB exact pattern
+
+    def range_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            return httpx.Response(
+                200,
+                headers={"Accept-Ranges": "bytes", "Content-Length": str(len(payload))},
+            )
+        rng = request.headers["Range"]
+        _, bounds = rng.split("=", 1)
+        start_s, end_s = bounds.split("-", 1)
+        start, end = int(start_s), int(end_s)
+        return httpx.Response(
+            206,
+            headers={"Content-Range": f"bytes {start}-{end}/{len(payload)}"},
+            content=payload[start : end + 1],
+        )
+
+    out_range = tmp_path / "parallel.bin"
+    res = SegmentedDownloader(
+        max_connections=4,
+        min_segment_bytes=128 * 1024,
+        client=httpx.Client(transport=httpx.MockTransport(range_handler)),
+    ).download(url="https://cdn.example/parallel.bin", target_path=out_range)
+    assert res.used_range is True
+    assert res.segments_used == 4
+    assert out_range.read_bytes() == payload
+
+    def no_range_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            return httpx.Response(200, headers={"Content-Length": str(len(payload))})
+        return httpx.Response(200, content=payload)
+
+    out_single = tmp_path / "single.bin"
+    res_single = SegmentedDownloader(
+        max_connections=4,
+        client=httpx.Client(transport=httpx.MockTransport(no_range_handler)),
+    ).download(url="https://cdn.example/single.bin", target_path=out_single)
+    assert res_single.used_range is False
+    assert res_single.segments_used == 1
+    assert out_single.read_bytes() == payload
