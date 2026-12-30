@@ -281,6 +281,34 @@ def match_fallback_format(
 
 
 @dataclass(frozen=True)
+class SubtitleVariant:
+    """A single downloadable subtitle representation (e.g. vtt, srt, json3)."""
+
+    ext: str
+    url: str
+    name: str | None = None
+
+
+@dataclass(frozen=True)
+class SubtitleTrack:
+    """Normalized manual or auto-generated subtitle track for a language."""
+
+    lang: str
+    is_auto: bool
+    variants: tuple[SubtitleVariant, ...]
+    name: str | None = None
+
+
+@dataclass(frozen=True)
+class Chapter:
+    """Normalized media chapter marker."""
+
+    start_seconds: float
+    end_seconds: float
+    title: str
+
+
+@dataclass(frozen=True)
 class VideoInfo:
     """Normalized metadata and available streams for a single video."""
 
@@ -293,6 +321,9 @@ class VideoInfo:
     uploader: str | None = None
     upload_year: int | None = None
     thumbnail_url: str | None = None
+    subtitles: tuple[SubtitleTrack, ...] = ()
+    automatic_captions: tuple[SubtitleTrack, ...] = ()
+    chapters: tuple[Chapter, ...] = ()
 
     @property
     def video_formats(self) -> list[MediaFormat]:

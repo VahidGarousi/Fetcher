@@ -374,3 +374,35 @@ def test_probe_fallback_preserves_video_codec_and_original_audio() -> None:
     assert audio_res.available is True
     assert audio_res.resolved_stream is not None
     assert audio_res.resolved_stream.format_id == "orig-en"
+
+
+def test_resolve_normalizes_subtitles_auto_captions_and_chapters() -> None:
+    payload = _sample_payload()
+    payload["subtitles"] = {
+        "fa": [{"ext": "vtt", "url": "https://cdn.example/fa.vtt", "name": "Persian"}]
+    }
+    payload["automatic_captions"] = {
+        "en": [{"ext": "json3", "url": "https://cdn.example/en.json3"}]
+    }
+    payload["chapters"] = [
+        {"start_time": 10.0, "end_time": 25.0, "title": "Second"},
+        {"start_time": 0.0, "end_time": 10.0, "title": "First"},
+    ]
+    info = YtDlpBackend(runner=_json_runner(payload)).resolve("https://youtube.com/watch?v=abc123")
+
+    assert len(info.subtitles) == 1
+    assert info.subtitles[0].lang == "fa"
+    assert info.subtitles[0].is_auto is False
+    assert info.subtitles[0].variants[0].ext == "vtt"
+    assert len(info.automatic_captions) == 1
+    assert info.automatic_captions[0].is_auto is True
+    assert [c.title for c in info.chapters] == ["First", "Second"]
+
+
+def test_resolve_defaults_missing_subtitles_and_chapters_to_empty_tuples() -> None:
+    info = YtDlpBackend(runner=_json_runner(_sample_payload())).resolve(
+        "https://youtube.com/watch?v=abc123"
+    )
+    assert info.subtitles == ()
+    assert info.automatic_captions == ()
+    assert info.chapters == ()

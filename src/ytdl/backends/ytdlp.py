@@ -16,11 +16,14 @@ from ytdl.errors import (
     classify_ytdlp_error,
 )
 from ytdl.models import (
+    Chapter,
     FormatKind,
     MediaFormat,
     ProbeResult,
     ResolvedStream,
     StreamRef,
+    SubtitleTrack,
+    SubtitleVariant,
     VideoInfo,
     match_fallback_format,
     normalize_acodec_family,
@@ -65,6 +68,62 @@ def _parse_year(upload_date: str | None) -> int | None:
     if upload_date and len(upload_date) >= 4 and upload_date[:4].isdigit():
         return int(upload_date[:4])
     return None
+
+
+def _normalize_subtitle_map(
+    raw_map: Any, *, is_auto: bool
+) -> tuple[SubtitleTrack, ...]:
+    if not isinstance(raw_map, dict):
+        return ()
+    tracks: list[SubtitleTrack] = []
+    for lang, raw_entries in raw_map.items():
+        if not isinstance(raw_entries, list):
+            continue
+        variants: list[SubtitleVariant] = []
+        track_name: str | None = None
+        for entry in raw_entries:
+            if not isinstance(entry, dict):
+                continue
+            url = entry.get("url")
+            ext = entry.get("ext")
+            if not url or not ext:
+                continue
+            name = str(entry["name"]) if entry.get("name") else None
+            if track_name is None and name is not None:
+                track_name = name
+            variants.append(SubtitleVariant(ext=str(ext).lower(), url=str(url), name=name))
+        if variants:
+            tracks.append(
+                SubtitleTrack(
+                    lang=str(lang),
+                    is_auto=is_auto,
+                    variants=tuple(variants),
+                    name=track_name,
+                )
+            )
+    return tuple(tracks)
+
+
+def _normalize_chapters(raw_chapters: Any) -> tuple[Chapter, ...]:
+    if not isinstance(raw_chapters, list):
+        return ()
+    chapters: list[Chapter] = []
+    for entry in raw_chapters:
+        if not isinstance(entry, dict):
+            continue
+        start = entry.get("start_time")
+        end = entry.get("end_time")
+        if start is None or end is None:
+            continue
+        chapters.append(
+            Chapter(
+                start_seconds=float(start),
+                end_seconds=float(end),
+                title=str(entry.get("title") or "").strip(),
+            )
+        )
+    chapters.sort(key=lambda c: (c.start_seconds, c.end_seconds))
+    return tuple(chapters)
 
 
 def normalize_ytdlp_info(
@@ -147,6 +206,11 @@ def normalize_ytdlp_info(
         uploader=str(payload["uploader"]) if payload.get("uploader") else None,
         upload_year=_parse_year(payload.get("upload_date")),
         thumbnail_url=str(payload["thumbnail"]) if payload.get("thumbnail") else None,
+        subtitles=_normalize_subtitle_map(payload.get("subtitles"), is_auto=False),
+        automatic_captions=_normalize_subtitle_map(
+            payload.get("automatic_captions"), is_auto=True
+        ),
+        chapters=_normalize_chapters(payload.get("chapters")),
     )
 
 

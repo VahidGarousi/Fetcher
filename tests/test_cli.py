@@ -166,3 +166,16 @@ def test_download_help_lists_profile_and_audio_copy() -> None:
     assert result.exit_code == 0
     assert "--profile" in result.stdout
     assert "--audio-copy" in result.stdout
+    assert "--subs" in result.stdout
+    assert "--dual-subs" in result.stdout
+    assert "--embed-subs" in result.stdout
+    assert "--embed-chapters" in result.stdout
+    assert "--sub-bom" in result.stdout
+
+
+def test_download_rejects_invalid_sub_format() -> None:
+    result = runner.invoke(
+        cli.app, ["download", "https://youtube.com/watch?v=abc", "--sub-format", "ass"]
+    )
+    assert result.exit_code == 2
+    assert "srt" in result.output

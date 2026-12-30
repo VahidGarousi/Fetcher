@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 from typing import Any
 
+from ytdl.models import Chapter
 from ytdl.picker import OutputMode
+from ytdl.subtitles import format_chapters_ffmetadata
 
 
 class PostProcessError(RuntimeError):
@@ -26,14 +30,26 @@ class MediaMetadata:
     thumbnail_path: Path | None = None
 
 
-def choose_mux_container(video_ext: str, audio_ext: str) -> str:
+@dataclass(frozen=True)
+class SubtitleInput:
+    """Subtitle file to soft-mux into a video container."""
+
+    path: Path
+    lang: str
+    title: str | None = None
+    is_default: bool = False
+
+
+def choose_mux_container(
+    video_ext: str, audio_ext: str, *, has_subtitles: bool = False
+) -> str:
     """Choose a lossless stream-copy container for a video/audio extension pair."""
     v = video_ext.lower().lstrip(".")
     a = audio_ext.lower().lstrip(".")
     if v == "mp4" and a in {"m4a", "mp4", "aac"}:
         return "mp4"
     if v == "webm" and a in {"webm", "opus"}:
-        return "webm"
+        return "mkv" if has_subtitles else "webm"
     return "mkv"
 
 
@@ -100,6 +116,8 @@ def build_mux_command(
     output_path: Path,
     *,
     metadata: MediaMetadata | None = None,
+    subtitles: Sequence[SubtitleInput] = (),
+    chapters_metadata_path: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> list[str]:
     """Build an ``ffmpeg`` lossless stream-copy mux command."""
@@ -113,13 +131,34 @@ def build_mux_command(
         str(video_path),
         "-i",
         str(audio_path),
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0",
-        "-c",
-        "copy",
     ]
+    next_idx = 2
+    for sub in subtitles:
+        cmd.extend(["-i", str(sub.path)])
+        next_idx += 1
+    chapters_idx: int | None = None
+    if chapters_metadata_path is not None:
+        chapters_idx = next_idx
+        cmd.extend(["-i", str(chapters_metadata_path)])
+
+    cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
+    for s_idx in range(len(subtitles)):
+        cmd.extend(["-map", f"{2 + s_idx}:s:0"])
+    if chapters_idx is not None:
+        cmd.extend(["-map_chapters", str(chapters_idx)])
+
+    if subtitles:
+        sub_codec = "mov_text" if output_path.suffix.lower() == ".mp4" else "srt"
+        cmd.extend(["-c:v", "copy", "-c:a", "copy", "-c:s", sub_codec])
+        for s_idx, sub in enumerate(subtitles):
+            cmd.extend([f"-metadata:s:s:{s_idx}", f"language={sub.lang}"])
+            if sub.title:
+                cmd.extend([f"-metadata:s:s:{s_idx}", f"title={sub.title}"])
+            disp = "default" if sub.is_default else "0"
+            cmd.extend([f"-disposition:s:{s_idx}", disp])
+    else:
+        cmd.extend(["-c", "copy"])
+
     cmd.extend(_metadata_args(metadata))
     if output_path.suffix.lower() == ".mp4":
         cmd.extend(["-movflags", "+faststart"])
@@ -189,7 +228,7 @@ def probe_media(path: Path, *, ffprobe_bin: str = "ffprobe") -> dict[str, Any]:
         "-v",
         "error",
         "-show_entries",
-        "stream=codec_type,codec_name:format=format_name:format_tags",
+        "stream=codec_type,codec_name:stream_tags=language:format=format_name:format_tags:chapter=start_time,end_time:chapter_tags=title",
         "-of",
         "json",
         str(path),
@@ -227,19 +266,35 @@ def mux_streams(
     output_path: Path,
     *,
     metadata: MediaMetadata | None = None,
+    subtitles: Sequence[SubtitleInput] = (),
+    chapters: Sequence[Chapter] = (),
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
 ) -> Path:
-    """Mux separate video and audio into ``output_path`` atomically via a temp file."""
+    """Mux separate video and audio (and optional subtitles/chapters) atomically."""
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = output_path.with_name(f"{output_path.stem}.tmp{output_path.suffix}")
-    cmd = build_mux_command(
-        video_path, audio_path, temp_path, metadata=metadata, ffmpeg_bin=ffmpeg_bin
-    )
-    _run_ffmpeg(cmd, temp_path)
-
+    chapters_meta_path: Path | None = None
     try:
+        if chapters:
+            fd, meta_name = tempfile.mkstemp(prefix="ytdl_chapters_", suffix=".ffmeta")
+            os.close(fd)
+            chapters_meta_path = Path(meta_name)
+            chapters_meta_path.write_text(
+                format_chapters_ffmetadata(chapters), encoding="utf-8"
+            )
+        cmd = build_mux_command(
+            video_path,
+            audio_path,
+            temp_path,
+            metadata=metadata,
+            subtitles=subtitles,
+            chapters_metadata_path=chapters_meta_path,
+            ffmpeg_bin=ffmpeg_bin,
+        )
+        _run_ffmpeg(cmd, temp_path)
+
         info = probe_media(temp_path, ffprobe_bin=ffprobe_bin)
         codec_types = {s.get("codec_type") for s in info.get("streams") or []}
         if not {"video", "audio"}.issubset(codec_types):
@@ -250,6 +305,9 @@ def mux_streams(
     except Exception:
         temp_path.unlink(missing_ok=True)
         raise
+    finally:
+        if chapters_meta_path is not None:
+            chapters_meta_path.unlink(missing_ok=True)
     return output_path
 
 
@@ -328,6 +386,8 @@ def process_outputs(
     progressive_path: Path | None = None,
     mp3_bitrate_kbps: int = 192,
     metadata: MediaMetadata | None = None,
+    subtitles: Sequence[SubtitleInput] = (),
+    chapters: Sequence[Chapter] = (),
     cleanup_inputs: bool = True,
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
@@ -338,7 +398,9 @@ def process_outputs(
 
     if output_mode in {"merge", "both"}:
         if video_path is not None and audio_path is not None:
-            container = choose_mux_container(video_path.suffix, audio_path.suffix)
+            container = choose_mux_container(
+                video_path.suffix, audio_path.suffix, has_subtitles=bool(subtitles)
+            )
             merged_out = Path(f"{output_stem}.{container}")
             produced.append(
                 mux_streams(
@@ -346,6 +408,8 @@ def process_outputs(
                     audio_path,
                     merged_out,
                     metadata=metadata,
+                    subtitles=subtitles,
+                    chapters=chapters,
                     ffmpeg_bin=ffmpeg_bin,
                     ffprobe_bin=ffprobe_bin,
                 )

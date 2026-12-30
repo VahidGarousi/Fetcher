@@ -43,9 +43,17 @@ from ytdl.downloader import list_incomplete_states, resume_from_state
 from ytdl.errors import AuthRequiredError
 from ytdl.history import HistoryStore, pick_incomplete_state, render_history_table
 from ytdl.logging_config import LOGGER_NAME, configure_logging
-from ytdl.media import MediaMetadata, process_outputs
+from ytdl.media import MediaMetadata, SubtitleInput, process_outputs
 from ytdl.paths import resolve_paths
 from ytdl.models import RankingProfile, ResolvedStream
+from ytdl.subtitles import (
+    SubtitleDownloadError,
+    SubtitleFormat,
+    download_subtitle_track,
+    export_subtitles,
+    merge_dual_language_srt,
+    select_subtitle_tracks,
+)
 from ytdl.picker import (
     OutputMode,
     SelectionCancelled,
@@ -234,6 +242,13 @@ def _download_single_url(
     ranking_profile: RankingProfile = "quality",
     bitrate_override: int | None,
     output_mode_override: OutputMode | None,
+    subs: bool = False,
+    sub_langs: list[str] | None = None,
+    sub_format: SubtitleFormat = "srt",
+    dual_subs: bool = False,
+    embed_subs: bool = False,
+    embed_chapters: bool = False,
+    sub_bom: bool = False,
     console: Console,
 ) -> BatchItemResult:
     race_report = None
@@ -375,6 +390,52 @@ def _download_single_url(
             )
             total_bytes += res.bytes_downloaded
 
+        subtitle_paths: list[Path] = []
+        embedded_subs: list[SubtitleInput] = []
+        if subs or embed_subs or dual_subs:
+            langs = sub_langs or ["en"]
+            selected_tracks, missing_langs = select_subtitle_tracks(info, langs)
+            if missing_langs:
+                console.print(
+                    f"[yellow]Warning: subtitles unavailable for: {', '.join(missing_langs)}[/yellow]"
+                )
+            fetched_cues: list[tuple[str, list]] = []
+            for idx, sel in enumerate(selected_tracks):
+                try:
+                    cues = download_subtitle_track(sel)
+                except SubtitleDownloadError as exc:
+                    console.print(f"[yellow]Warning: {exc}[/yellow]")
+                    continue
+                fetched_cues.append((sel.track.lang, cues))
+                if subs:
+                    sub_out = Path(f"{stem}.{sel.track.lang}.{sub_format}")
+                    export_subtitles(
+                        cues, sub_out, fmt=sub_format, lang=sel.track.lang, bom=sub_bom
+                    )
+                    subtitle_paths.append(sub_out)
+                if embed_subs:
+                    embed_srt = Path(f"{stem}.{sel.track.lang}.srt")
+                    if not embed_srt.exists():
+                        export_subtitles(cues, embed_srt, fmt="srt", lang=sel.track.lang, bom=sub_bom)
+                        subtitle_paths.append(embed_srt)
+                    embedded_subs.append(
+                        SubtitleInput(
+                            path=embed_srt,
+                            lang=sel.track.lang,
+                            title=sel.track.name,
+                            is_default=(idx == 0),
+                        )
+                    )
+            if dual_subs and len(fetched_cues) >= 2:
+                (lang1, cues1), (lang2, cues2) = fetched_cues[0], fetched_cues[1]
+                dual_path = Path(f"{stem}.{lang1}+{lang2}.srt")
+                dual_text = merge_dual_language_srt(
+                    cues1, cues2, primary_lang=lang1, secondary_lang=lang2
+                )
+                dual_path.parent.mkdir(parents=True, exist_ok=True)
+                dual_path.write_text(dual_text, encoding="utf-8-sig" if sub_bom else "utf-8")
+                subtitle_paths.append(dual_path)
+
         reporter.notice_postprocess("Processing final output(s) with ffmpeg...")
         outputs = process_outputs(
             output_mode=selection.output_mode,
@@ -384,7 +445,10 @@ def _download_single_url(
             progressive_path=progressive_path,
             mp3_bitrate_kbps=selection.mp3_bitrate_kbps,
             metadata=metadata,
+            subtitles=embedded_subs,
+            chapters=info.chapters if embed_chapters else (),
         )
+        outputs = [*outputs, *subtitle_paths]
 
     _history_store().record(
         source_url=info.url,
@@ -470,6 +534,37 @@ def download(
         bool,
         typer.Option("--json", help="Emit structured JSON summary to stdout."),
     ] = False,
+    subs: Annotated[
+        bool,
+        typer.Option("--subs", help="Download sidecar subtitle/transcript files."),
+    ] = False,
+    sub_lang: Annotated[
+        str | None,
+        typer.Option("--sub-lang", help="Comma-separated subtitle languages (e.g. fa,en)."),
+    ] = None,
+    sub_format: Annotated[
+        str,
+        typer.Option("--sub-format", help="Subtitle export format: srt, vtt, or txt."),
+    ] = "srt",
+    dual_subs: Annotated[
+        bool,
+        typer.Option("--dual-subs", help="Merge first two selected languages into dual SRT."),
+    ] = False,
+    embed_subs: Annotated[
+        bool,
+        typer.Option(
+            "--embed-subs",
+            help="Soft-mux downloaded SRT subtitles (MKV recommended for Persian/RTL).",
+        ),
+    ] = False,
+    embed_chapters: Annotated[
+        bool,
+        typer.Option("--embed-chapters", help="Embed video chapters into output container."),
+    ] = False,
+    sub_bom: Annotated[
+        bool,
+        typer.Option("--sub-bom", help="Write UTF-8 BOM in subtitle files for legacy players."),
+    ] = False,
 ) -> None:
     """Download one or more YouTube videos/playlists with racing and resumability."""
     if merge and separate:
@@ -481,6 +576,10 @@ def download(
     if profile not in {"quality", "compatibility"}:
         typer.echo("Error: --profile must be 'quality' or 'compatibility'.", err=True)
         raise typer.Exit(code=2)
+    if sub_format not in {"srt", "vtt", "txt"}:
+        typer.echo("Error: --sub-format must be 'srt', 'vtt', or 'txt'.", err=True)
+        raise typer.Exit(code=2)
+    parsed_sub_langs = [s.strip() for s in (sub_lang or "en").split(",") if s.strip()]
 
     output_mode_override: OutputMode | None = None
     if separate:
@@ -521,6 +620,13 @@ def download(
                 ranking_profile=profile,  # type: ignore[arg-type]
                 bitrate_override=audio_bitrate,
                 output_mode_override=output_mode_override,
+                subs=subs,
+                sub_langs=parsed_sub_langs,
+                sub_format=sub_format,  # type: ignore[arg-type]
+                dual_subs=dual_subs,
+                embed_subs=embed_subs,
+                embed_chapters=embed_chapters,
+                sub_bom=sub_bom,
                 console=console,
             )
         except SelectionCancelled:
