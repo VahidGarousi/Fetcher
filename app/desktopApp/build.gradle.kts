@@ -9,7 +9,7 @@ plugins {
 kotlin {
     jvm("desktop")
     sourceSets {
-        val desktopMain by getting {
+        named("desktopMain").configure {
             dependencies {
                 implementation(project(":shared"))
                 implementation(compose.desktop.currentOs)

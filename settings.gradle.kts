@@ -1,4 +1,4 @@
-rootProject.name = "ytdl-app"
+rootProject.name = "ytdl"
 
 pluginManagement {
     repositories {
@@ -18,3 +18,7 @@ dependencyResolutionManagement {
 include(":shared")
 include(":desktopApp")
 include(":androidApp")
+
+project(":shared").projectDir = file("app/shared")
+project(":desktopApp").projectDir = file("app/desktopApp")
+project(":androidApp").projectDir = file("app/androidApp")

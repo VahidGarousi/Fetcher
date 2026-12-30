@@ -28,3 +28,9 @@ cookies*.txt
 *.swp
 .idea/
 .vscode/
+
+# Gradle / Android / CMP
+.gradle/
+local.properties
+app/*/build/
+captures/

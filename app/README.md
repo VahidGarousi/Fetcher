@@ -17,6 +17,10 @@ Cross-platform client built with **Kotlin Multiplatform (KMP)**, **Compose Multi
 
 ## Build & Export Commands
 
+Gradle (`settings.gradle.kts`, `build.gradle.kts`, `gradlew`, `gradle/`) lives at the **repository root** so Android Studio detects the project automatically when you open `/home/vahid/workspace/project/downloader`.
+
+Run commands from the repository root:
+
 ```bash
 # Run shared MVI unit tests
 ./gradlew :shared:desktopTest
