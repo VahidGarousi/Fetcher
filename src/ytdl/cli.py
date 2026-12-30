@@ -817,6 +817,50 @@ def config_edit() -> None:
     subprocess.run([*shlex.split(editor), str(path)], check=False)
 
 
+@app.command()
+def daemon(
+    socket_path: Annotated[
+        Path | None,
+        typer.Option("--socket", help="Unix domain socket path (defaults to $XDG_RUNTIME_DIR/ytdl.sock)."),
+    ] = None,
+    tcp: Annotated[
+        str | None,
+        typer.Option("--tcp", help="Optional TCP bind host:port (e.g. 127.0.0.1:47890)."),
+    ] = None,
+    db_path: Annotated[
+        Path | None,
+        typer.Option("--db", help="Path to SQLite queue database."),
+    ] = None,
+) -> None:
+    """Run the headless NDJSON RPC daemon for desktop/mobile clients and bar plugins."""
+    from ytdl.daemon import (
+        DaemonService,
+        default_queue_db_path,
+        default_socket_path,
+        serve_tcp,
+        serve_unix,
+    )
+    from ytdl.queue_store import QueueStore
+
+    store = QueueStore(db_path or default_queue_db_path(), recover_inflight=True)
+    service = DaemonService(store)
+    if tcp:
+        host, port_s = tcp.rsplit(":", 1)
+        server = serve_tcp(host.strip(), int(port_s.strip()), service)
+        typer.echo(f"ytdl daemon listening on tcp://{host.strip()}:{port_s.strip()}")
+    else:
+        target = socket_path or default_socket_path()
+        server = serve_unix(target, service)
+        typer.echo(f"ytdl daemon listening on unix://{target}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        store.close()
+
+
 def run(argv: list[str] | None = None) -> None:
     """Console entrypoint routing bare URLs straight into the Web Studio."""
     args = list(sys.argv[1:] if argv is None else argv)
