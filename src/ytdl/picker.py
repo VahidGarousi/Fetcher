@@ -10,9 +10,15 @@ from typing import Literal
 from rich.console import Console
 from rich.table import Table
 
-from ytdl.models import MediaFormat, VideoInfo
+from ytdl.models import (
+    MediaFormat,
+    RankingProfile,
+    VideoInfo,
+    rank_audio_formats,
+    rank_video_formats,
+)
 
-OutputMode = Literal["merge", "audio_only", "both"]
+OutputMode = Literal["merge", "audio_only", "both", "audio_copy"]
 VideoFilter = Literal["all", "with_sound", "video_only"]
 InputFn = Callable[[str], str]
 
@@ -77,16 +83,121 @@ def format_bytes(size: int | None) -> str:
     return f"{size} B"
 
 
-def select_best_audio(info: VideoInfo) -> MediaFormat | None:
-    """Return the highest-bitrate adaptive audio format if available."""
-    return info.audio_formats[0] if info.audio_formats else None
+@dataclass(frozen=True)
+class SelectionSummary:
+    """Comparison metadata describing a format selection and its processing mode."""
+
+    estimated_size_bytes: int | None
+    container: str
+    video_codec: str | None
+    audio_codec: str | None
+    dynamic_range: str | None
+    audio_language: str | None
+    is_original_audio: bool
+    compatibility_stars: int
+    is_lossless_copy: bool
+    processing_label: str
+
+
+def _compatibility_stars_for_selection(selection: FormatSelection) -> int:
+    v_fam = selection.video.vcodec_family if selection.video else (
+        selection.progressive.vcodec_family if selection.progressive else None
+    )
+    a_fmt = selection.audio or selection.progressive
+    a_fam = a_fmt.acodec_family if a_fmt else None
+    is_hdr = bool(selection.video and selection.video.is_hdr)
+
+    if selection.output_mode == "audio_only":
+        return 3
+    if selection.output_mode == "audio_copy":
+        return 3 if a_fam in {"aac", "mp3"} else 2
+    if v_fam == "h264" and not is_hdr and (a_fam in {"aac", None}):
+        return 3
+    if v_fam in {"h264", "hevc", "vp9"} and not is_hdr:
+        return 2
+    return 1
+
+
+def _target_container_for_selection(selection: FormatSelection) -> str:
+    if selection.output_mode == "audio_only":
+        return "mp3"
+    if selection.output_mode == "audio_copy":
+        src = selection.audio or selection.progressive
+        ext = (src.ext if src else "m4a").lower().lstrip(".")
+        if ext in {"m4a", "mp4", "aac"}:
+            return "m4a"
+        if ext == "opus":
+            return "opus"
+        if ext == "webm":
+            return "webm"
+        return ext or "mka"
+    if selection.video is not None and selection.audio is not None:
+        v = selection.video.ext.lower().lstrip(".")
+        a = selection.audio.ext.lower().lstrip(".")
+        if v == "mp4" and a in {"m4a", "mp4", "aac"}:
+            return "mp4"
+        if v == "webm" and a in {"webm", "opus"}:
+            return "webm"
+        return "mkv"
+    if selection.progressive is not None:
+        return selection.progressive.ext.lower().lstrip(".")
+    return "mkv"
+
+
+def describe_selection(selection: FormatSelection) -> SelectionSummary:
+    """Return comparison and processing summary metadata for ``selection``."""
+    video_src = selection.video or selection.progressive
+    audio_src = selection.audio or selection.progressive
+    container = _target_container_for_selection(selection)
+    is_lossless = selection.output_mode in {"merge", "audio_copy"}
+    if selection.output_mode == "audio_only":
+        processing = f"MP3 {selection.mp3_bitrate_kbps}k transcode"
+    elif selection.output_mode == "both":
+        processing = f"stream copy + MP3 {selection.mp3_bitrate_kbps}k transcode"
+    else:
+        processing = "stream copy"
+    return SelectionSummary(
+        estimated_size_bytes=selection.estimated_size_bytes,
+        container=container,
+        video_codec=(video_src.vcodec_family if video_src and selection.output_mode != "audio_only" and selection.output_mode != "audio_copy" else None),
+        audio_codec=(
+            "mp3"
+            if selection.output_mode == "audio_only"
+            else (audio_src.acodec_family if audio_src else None)
+        ),
+        dynamic_range=(
+            video_src.dynamic_range
+            if video_src and selection.output_mode not in {"audio_only", "audio_copy"}
+            else None
+        ),
+        audio_language=audio_src.language if audio_src else None,
+        is_original_audio=bool(audio_src and audio_src.is_original_audio),
+        compatibility_stars=_compatibility_stars_for_selection(selection),
+        is_lossless_copy=is_lossless,
+        processing_label=processing,
+    )
+
+
+def select_best_audio(
+    info: VideoInfo, *, profile: RankingProfile = "quality"
+) -> MediaFormat | None:
+    """Return the highest-ranked adaptive audio format for ``profile``."""
+    ranked = rank_audio_formats(
+        [f for f in info.formats if f.kind == "audio"], profile=profile
+    )
+    return ranked[0] if ranked else None
 
 
 def select_best_video(
-    info: VideoInfo, *, max_height: int | None = None
+    info: VideoInfo,
+    *,
+    max_height: int | None = None,
+    profile: RankingProfile = "quality",
 ) -> MediaFormat | None:
-    """Return the best adaptive video format, optionally capped at ``max_height``."""
-    candidates = info.video_formats
+    """Return the highest-ranked adaptive video format for ``profile``."""
+    candidates = rank_video_formats(
+        [f for f in info.formats if f.kind == "video"], profile=profile
+    )
     if max_height is not None:
         candidates = [f for f in candidates if (f.height or 0) <= max_height]
     return candidates[0] if candidates else None
@@ -99,9 +210,10 @@ def _pair_for_height(
     label: str,
     max_height: int | None,
     output_mode: OutputMode = "merge",
+    profile: RankingProfile = "quality",
 ) -> PresetOption | None:
-    video = select_best_video(info, max_height=max_height)
-    audio = select_best_audio(info)
+    video = select_best_video(info, max_height=max_height, profile=profile)
+    audio = select_best_audio(info, profile=profile)
     if video is not None and audio is not None:
         return PresetOption(
             preset_id=preset_id,
@@ -113,7 +225,9 @@ def _pair_for_height(
                 label=label,
             ),
         )
-    prog_candidates = info.progressive_formats
+    prog_candidates = rank_video_formats(
+        [f for f in info.formats if f.kind == "progressive"], profile=profile
+    )
     if max_height is not None:
         prog_candidates = [f for f in prog_candidates if (f.height or 0) <= max_height]
     if prog_candidates:
@@ -130,17 +244,30 @@ def _pair_for_height(
     return None
 
 
-def build_presets(info: VideoInfo) -> list[PresetOption]:
+def build_presets(
+    info: VideoInfo, *, profile: RankingProfile = "quality"
+) -> list[PresetOption]:
     """Build quick presets tailored to the streams available for ``info``."""
     presets: list[PresetOption] = []
 
-    best = _pair_for_height(info, preset_id="best", label="Best video + audio", max_height=None)
+    best = _pair_for_height(
+        info,
+        preset_id="best",
+        label="Best video + audio",
+        max_height=None,
+        profile=profile,
+    )
     if best is not None:
         presets.append(best)
 
-    available_heights = {
-        f.height for f in (*info.video_formats, *info.progressive_formats) if f.height
-    }
+    playable_videos = [
+        f for f in (*info.video_formats, *info.progressive_formats) if f.height and not f.has_drm
+    ]
+    available_heights = {f.height for f in playable_videos if f.height}
+    if not available_heights:
+        available_heights = {
+            f.height for f in (*info.video_formats, *info.progressive_formats) if f.height
+        }
     seen_targets: set[tuple[str | None, str | None]] = set()
     for target in (2160, 1440, 1080, 720, 480):
         if any(h >= target for h in available_heights):
@@ -149,6 +276,7 @@ def build_presets(info: VideoInfo) -> list[PresetOption]:
                 preset_id=f"{target}p",
                 label=f"{target}p video + audio",
                 max_height=target,
+                profile=profile,
             )
             if option is not None:
                 key = (
@@ -159,10 +287,21 @@ def build_presets(info: VideoInfo) -> list[PresetOption]:
                     seen_targets.add(key)
                     presets.append(option)
 
-    best_audio = select_best_audio(info)
+    best_audio = select_best_audio(info, profile=profile)
     if best_audio is None and info.progressive_formats:
         best_audio = info.progressive_formats[0]
     if best_audio is not None:
+        presets.append(
+            PresetOption(
+                preset_id="audio-copy",
+                label=f"Original audio ({best_audio.acodec_family or best_audio.ext}, lossless copy)",
+                selection=FormatSelection(
+                    output_mode="audio_copy",
+                    audio=best_audio,
+                    label="Audio (copy)",
+                ),
+            )
+        )
         for bitrate in (320, 192, 128):
             presets.append(
                 PresetOption(
@@ -186,12 +325,13 @@ def select_by_preset(
     *,
     output_mode: OutputMode | None = None,
     mp3_bitrate_kbps: int | None = None,
+    profile: RankingProfile = "quality",
 ) -> FormatSelection:
     """Resolve a preset identifier into a ``FormatSelection``."""
     normalized = preset_id.strip().lower()
     if normalized == "mp3":
         normalized = f"mp3-{mp3_bitrate_kbps or 192}"
-    for preset in build_presets(info):
+    for preset in build_presets(info, profile=profile):
         if preset.preset_id == normalized:
             sel = preset.selection
             return FormatSelection(
@@ -237,9 +377,10 @@ def _pick_output_mode(console: Console, input_fn: InputFn) -> OutputMode:
     table.add_row("1", "merge", "Merge video + audio into a single playable file")
     table.add_row("2", "both", "Merge video + audio AND save a separate MP3 file")
     table.add_row("3", "audio_only", "Download and convert audio to MP3 only")
+    table.add_row("4", "audio_copy", "Keep native audio losslessly (no MP3 re-encode)")
     console.print(table)
-    idx = _prompt_index("Select output mode [1-3, default 1, q to cancel]: ", 3, input_fn=input_fn)
-    return ("merge", "both", "audio_only")[idx]
+    idx = _prompt_index("Select output mode [1-4, default 1, q to cancel]: ", 4, input_fn=input_fn)
+    return ("merge", "both", "audio_only", "audio_copy")[idx]
 
 
 def _pick_custom_streams(
@@ -313,6 +454,14 @@ def _pick_custom_streams(
         console.print("MP3 bitrate: [1] 320 kbps  [2] 192 kbps  [3] 128 kbps")
         bidx = _prompt_index("Select MP3 bitrate [1-3, default 2]: ", 3, input_fn=input_fn, default=2)
         mp3_bitrate = (320, 192, 128)[bidx]
+
+    if mode == "audio_copy":
+        audio_for_copy = selected_audio or selected_prog or select_best_audio(info)
+        return FormatSelection(
+            output_mode="audio_copy",
+            audio=audio_for_copy,
+            label="Audio (copy)",
+        )
 
     if mode == "audio_only":
         audio_for_mp3 = selected_audio or selected_prog or select_best_audio(info)

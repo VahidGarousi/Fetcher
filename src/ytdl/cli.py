@@ -45,7 +45,7 @@ from ytdl.history import HistoryStore, pick_incomplete_state, render_history_tab
 from ytdl.logging_config import LOGGER_NAME, configure_logging
 from ytdl.media import MediaMetadata, process_outputs
 from ytdl.paths import resolve_paths
-from ytdl.models import ResolvedStream
+from ytdl.models import RankingProfile, ResolvedStream
 from ytdl.picker import (
     OutputMode,
     SelectionCancelled,
@@ -230,6 +230,8 @@ def _download_single_url(
     show_race: bool,
     quality_override: str | None,
     mp3_mode: bool,
+    audio_copy_mode: bool = False,
+    ranking_profile: RankingProfile = "quality",
     bitrate_override: int | None,
     output_mode_override: OutputMode | None,
     console: Console,
@@ -252,12 +254,19 @@ def _download_single_url(
                     break
 
     info = active_backend.resolve(url)
-    if interactive and quality_override is None and not mp3_mode:
+    if interactive and quality_override is None and not mp3_mode and not audio_copy_mode:
         selection = pick_format(info, console=console)
     else:
-        preset = "mp3" if mp3_mode else (quality_override or config.default_quality)
+        if audio_copy_mode:
+            preset = "audio-copy"
+        elif mp3_mode:
+            preset = "mp3"
+        else:
+            preset = quality_override or config.default_quality
         mode: OutputMode | None = output_mode_override
-        if mp3_mode:
+        if audio_copy_mode:
+            mode = "audio_copy"
+        elif mp3_mode:
             mode = "audio_only"
         elif mode is None:
             mode = config.default_output_mode
@@ -266,6 +275,7 @@ def _download_single_url(
             preset,
             output_mode=mode,
             mp3_bitrate_kbps=bitrate_override or config.default_mp3_bitrate,
+            profile=ranking_profile,
         )
 
     stem = resolve_download_stem(config.output_dir, config.filename_template, info)
@@ -397,6 +407,14 @@ def _download_single_url(
 def download(
     urls: Annotated[list[str], typer.Argument(help="One or more YouTube video or playlist URLs.")],
     mp3: Annotated[bool, typer.Option("--mp3", help="Download audio only and convert to MP3.")] = False,
+    audio_copy: Annotated[
+        bool,
+        typer.Option("--audio-copy", help="Download native audio losslessly without re-encoding."),
+    ] = False,
+    profile: Annotated[
+        str,
+        typer.Option("--profile", help="Format ranking profile: quality or compatibility."),
+    ] = "quality",
     quality: Annotated[
         str | None,
         typer.Option("--quality", help="Preset quality (e.g. best, 1080p, 720p, mp3-320)."),
@@ -457,12 +475,20 @@ def download(
     if merge and separate:
         typer.echo("Error: Options --merge and --separate are mutually exclusive.", err=True)
         raise typer.Exit(code=2)
+    if mp3 and audio_copy:
+        typer.echo("Error: Options --mp3 and --audio-copy are mutually exclusive.", err=True)
+        raise typer.Exit(code=2)
+    if profile not in {"quality", "compatibility"}:
+        typer.echo("Error: --profile must be 'quality' or 'compatibility'.", err=True)
+        raise typer.Exit(code=2)
 
     output_mode_override: OutputMode | None = None
     if separate:
         output_mode_override = "both"
     elif merge:
         output_mode_override = "merge"
+    elif audio_copy:
+        output_mode_override = "audio_copy"
 
     cfg = load_config().with_overrides(
         output_dir=output,
@@ -473,7 +499,13 @@ def download(
     backends = _select_backends(cfg, backend)
     expanded = expand_urls(urls, start=playlist_start, end=playlist_end)
     console = Console(stderr=json_output)
-    interactive = not json_output and quality is None and not mp3 and len(expanded) == 1
+    interactive = (
+        not json_output
+        and quality is None
+        and not mp3
+        and not audio_copy
+        and len(expanded) == 1
+    )
 
     def _handle(target_url: str) -> BatchItemResult:
         try:
@@ -485,6 +517,8 @@ def download(
                 show_race=show_race,
                 quality_override=quality,
                 mp3_mode=mp3,
+                audio_copy_mode=audio_copy,
+                ranking_profile=profile,  # type: ignore[arg-type]
                 bitrate_override=audio_bitrate,
                 output_mode_override=output_mode_override,
                 console=console,

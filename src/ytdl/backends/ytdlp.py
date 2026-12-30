@@ -22,6 +22,10 @@ from ytdl.models import (
     ResolvedStream,
     StreamRef,
     VideoInfo,
+    match_fallback_format,
+    normalize_acodec_family,
+    normalize_dynamic_range,
+    normalize_vcodec_family,
 )
 
 VALID_PLAYER_CLIENTS = ("default", "web", "ios", "android", "tv", "mweb")
@@ -81,9 +85,26 @@ def normalize_ytdlp_info(
             continue
         filesize = raw.get("filesize") or raw.get("filesize_approx")
         headers = dict(raw.get("http_headers") or {})
+        raw_format_id = str(raw.get("format_id", ""))
+        raw_note = str(raw["format_note"]) if raw.get("format_note") else None
+        raw_vcodec = str(raw["vcodec"]) if raw.get("vcodec") else None
+        raw_acodec = str(raw["acodec"]) if raw.get("acodec") else None
+        note_lower = (raw_note or "").lower()
+        lang_pref = raw.get("language_preference")
+        is_original_audio = kind in {"audio", "progressive"} and (
+            "original" in note_lower
+            or (isinstance(lang_pref, (int, float)) and lang_pref > 0)
+        )
+        is_drc = raw_format_id.lower().endswith("-drc") or "drc" in note_lower
+        dynamic_range = normalize_dynamic_range(
+            str(raw["dynamic_range"]) if raw.get("dynamic_range") else None
+        )
+        bit_depth = 10 if dynamic_range and dynamic_range != "SDR" else None
+        if raw.get("bit_depth") is not None:
+            bit_depth = int(raw["bit_depth"])
         formats.append(
             MediaFormat(
-                format_id=str(raw.get("format_id", "")),
+                format_id=raw_format_id,
                 ext=str(raw.get("ext") or "bin"),
                 kind=kind,
                 url=str(stream_url),
@@ -91,15 +112,26 @@ def normalize_ytdlp_info(
                 width=int(raw["width"]) if raw.get("width") is not None else None,
                 height=int(raw["height"]) if raw.get("height") is not None else None,
                 fps=float(raw["fps"]) if raw.get("fps") is not None else None,
-                vcodec=str(raw["vcodec"]) if raw.get("vcodec") else None,
-                acodec=str(raw["acodec"]) if raw.get("acodec") else None,
+                vcodec=raw_vcodec,
+                acodec=raw_acodec,
                 abr_kbps=float(raw["abr"]) if raw.get("abr") is not None else None,
                 tbr_kbps=float(raw["tbr"]) if raw.get("tbr") is not None else None,
                 filesize=int(filesize) if filesize is not None else None,
                 language=str(raw["language"]) if raw.get("language") else None,
-                note=str(raw["format_note"]) if raw.get("format_note") else None,
+                note=raw_note,
                 player_client=player_client,
                 http_headers=headers,
+                vcodec_family=normalize_vcodec_family(raw_vcodec),
+                acodec_family=normalize_acodec_family(raw_acodec),
+                dynamic_range=dynamic_range,
+                bit_depth=bit_depth,
+                sample_rate_hz=int(raw["asr"]) if raw.get("asr") is not None else None,
+                channels=(
+                    int(raw["audio_channels"]) if raw.get("audio_channels") is not None else None
+                ),
+                is_original_audio=is_original_audio,
+                is_drc=is_drc,
+                has_drm=bool(raw.get("has_drm", False)),
             )
         )
 
@@ -223,17 +255,7 @@ class YtDlpBackend:
             elapsed_ms = (time.monotonic() - started) * 1000.0
             resolved: ResolvedStream | None = None
             if stream_ref is not None:
-                match = next(
-                    (f for f in info.formats if f.format_id == stream_ref.format_id),
-                    None,
-                )
-                if match is None and stream_ref.kind == "video" and stream_ref.height:
-                    match = next(
-                        (f for f in info.video_formats if f.height == stream_ref.height),
-                        None,
-                    )
-                if match is None and stream_ref.kind == "audio" and info.audio_formats:
-                    match = info.audio_formats[0]
+                match = match_fallback_format(info.formats, stream_ref)
                 if match is None:
                     return ProbeResult(
                         backend_name=self.name,

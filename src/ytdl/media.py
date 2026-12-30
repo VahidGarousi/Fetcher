@@ -37,6 +37,50 @@ def choose_mux_container(video_ext: str, audio_ext: str) -> str:
     return "mkv"
 
 
+def choose_audio_container(source_ext: str, audio_codec: str | None = None) -> str:
+    """Choose a lossless native container extension for ``audio_copy`` mode."""
+    codec = (audio_codec or "").lower()
+    ext = source_ext.lower().lstrip(".")
+    if codec.startswith("opus") or ext == "opus":
+        return "opus"
+    if codec.startswith(("mp4a", "aac")) or ext in {"m4a", "mp4", "aac"}:
+        return "m4a"
+    if codec.startswith("vorbis") or ext in {"ogg", "oga"}:
+        return "ogg"
+    if ext == "webm":
+        return "webm"
+    return ext or "mka"
+
+
+def build_audio_copy_command(
+    audio_path: Path,
+    output_path: Path,
+    *,
+    metadata: MediaMetadata | None = None,
+    ffmpeg_bin: str = "ffmpeg",
+) -> list[str]:
+    """Build an ``ffmpeg`` lossless audio stream-copy command with metadata."""
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(audio_path),
+        "-map",
+        "0:a:0",
+        "-vn",
+        "-c:a",
+        "copy",
+    ]
+    cmd.extend(_metadata_args(metadata))
+    if output_path.suffix.lower() == ".m4a":
+        cmd.extend(["-movflags", "+faststart"])
+    cmd.append(str(output_path))
+    return cmd
+
+
 def _metadata_args(metadata: MediaMetadata | None) -> list[str]:
     if metadata is None:
         return []
@@ -243,6 +287,38 @@ def convert_to_mp3(
     return output_path
 
 
+def copy_audio_stream(
+    audio_path: Path,
+    output_path: Path,
+    *,
+    metadata: MediaMetadata | None = None,
+    ffmpeg_bin: str = "ffmpeg",
+    ffprobe_bin: str = "ffprobe",
+) -> Path:
+    """Losslessly copy/remux an audio stream into ``output_path`` with metadata."""
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = output_path.with_name(f"{output_path.stem}.tmp{output_path.suffix}")
+    cmd = build_audio_copy_command(
+        audio_path,
+        temp_path,
+        metadata=metadata,
+        ffmpeg_bin=ffmpeg_bin,
+    )
+    _run_ffmpeg(cmd, temp_path)
+
+    try:
+        info = probe_media(temp_path, ffprobe_bin=ffprobe_bin)
+        codec_types = {s.get("codec_type") for s in info.get("streams") or []}
+        if "audio" not in codec_types:
+            raise PostProcessError(f"Audio copy output {output_path.name} has no audio stream.")
+        os.replace(temp_path, output_path)
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        raise
+    return output_path
+
+
 def process_outputs(
     *,
     output_mode: OutputMode,
@@ -256,7 +332,7 @@ def process_outputs(
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
 ) -> list[Path]:
-    """Produce final outputs for ``merge``, ``audio_only``, or ``both`` mode."""
+    """Produce final outputs for ``merge``, ``audio_only``, ``audio_copy``, or ``both``."""
     produced: list[Path] = []
     intermediates: list[Path] = []
 
@@ -279,6 +355,28 @@ def process_outputs(
             produced.append(progressive_path)
         else:
             raise PostProcessError("No video source provided for merge/both output mode.")
+
+    if output_mode == "audio_copy":
+        source_audio = audio_path or progressive_path
+        if source_audio is None:
+            raise PostProcessError("No audio source provided for audio_copy output mode.")
+        src_probe = probe_media(source_audio, ffprobe_bin=ffprobe_bin)
+        audio_codec = next(
+            (s.get("codec_name") for s in src_probe.get("streams") or [] if s.get("codec_type") == "audio"),
+            None,
+        )
+        container = choose_audio_container(source_audio.suffix, audio_codec)
+        copied_out = Path(f"{output_stem}.{container}")
+        produced.append(
+            copy_audio_stream(
+                source_audio,
+                copied_out,
+                metadata=metadata,
+                ffmpeg_bin=ffmpeg_bin,
+                ffprobe_bin=ffprobe_bin,
+            )
+        )
+        intermediates.append(source_audio)
 
     if output_mode in {"audio_only", "both"}:
         source_audio = audio_path or progressive_path

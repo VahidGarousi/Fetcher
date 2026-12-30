@@ -193,5 +193,184 @@ def test_stream_ref_round_trip() -> None:
         kind="audio",
         abr_kbps=160.0,
         filesize=3_500_000,
+        acodec="opus",
+        language="en",
+        is_original_audio=True,
+        is_drc=False,
+        has_drm=False,
     )
     assert StreamRef.from_dict(ref.to_dict()) == ref
+
+
+def test_stream_ref_legacy_dict_defaults_safely() -> None:
+    legacy = {
+        "source_url": "https://youtube.com/watch?v=abc123",
+        "format_id": "137",
+        "backend_name": "yt-dlp",
+        "ext": "mp4",
+        "kind": "video",
+        "height": 1080,
+    }
+    ref = StreamRef.from_dict(legacy)
+    assert ref.vcodec_family is None
+    assert ref.acodec_family is None
+    assert ref.dynamic_range is None
+    assert ref.language is None
+    assert ref.is_original_audio is False
+    assert ref.is_drc is False
+    assert ref.has_drm is False
+
+
+def test_resolve_normalizes_extended_media_attributes() -> None:
+    payload = _sample_payload()
+    payload["formats"] = [
+        {
+            "format_id": "701",
+            "ext": "mp4",
+            "vcodec": "av01.0.12M.10",
+            "acodec": "none",
+            "width": 3840,
+            "height": 2160,
+            "fps": 60,
+            "tbr": 12000,
+            "dynamic_range": "HDR10",
+            "url": "https://cdn.example/av1-hdr.mp4",
+        },
+        {
+            "format_id": "251-1",
+            "ext": "webm",
+            "vcodec": "none",
+            "acodec": "opus",
+            "abr": 160,
+            "asr": 48000,
+            "audio_channels": 2,
+            "language": "en",
+            "language_preference": 10,
+            "format_note": "English original (default), medium",
+            "url": "https://cdn.example/audio-orig.webm",
+        },
+        {
+            "format_id": "251-drc",
+            "ext": "webm",
+            "vcodec": "none",
+            "acodec": "opus",
+            "abr": 160,
+            "asr": 48000,
+            "audio_channels": 2,
+            "language": "en",
+            "format_note": "medium, DRC",
+            "url": "https://cdn.example/audio-drc.webm",
+        },
+        {
+            "format_id": "999-drm",
+            "ext": "mp4",
+            "vcodec": "avc1.640028",
+            "acodec": "none",
+            "height": 1080,
+            "has_drm": True,
+            "url": "https://cdn.example/drm.mp4",
+        },
+    ]
+    backend = YtDlpBackend(runner=_json_runner(payload))
+    info = backend.resolve("https://youtube.com/watch?v=abc123")
+
+    hdr = next(f for f in info.formats if f.format_id == "701")
+    assert hdr.vcodec_family == "av1"
+    assert hdr.dynamic_range == "HDR10"
+    assert hdr.bit_depth == 10
+    assert hdr.is_hdr is True
+
+    orig = next(f for f in info.formats if f.format_id == "251-1")
+    assert orig.acodec_family == "opus"
+    assert orig.sample_rate_hz == 48000
+    assert orig.channels == 2
+    assert orig.is_original_audio is True
+    assert orig.is_drc is False
+
+    drc = next(f for f in info.formats if f.format_id == "251-drc")
+    assert drc.is_drc is True
+
+    drm = next(f for f in info.formats if f.format_id == "999-drm")
+    assert drm.has_drm is True
+
+
+def test_probe_fallback_preserves_video_codec_and_original_audio() -> None:
+    payload = _sample_payload()
+    payload["formats"] = [
+        {
+            "format_id": "137-new",
+            "ext": "mp4",
+            "vcodec": "avc1.640028",
+            "acodec": "none",
+            "height": 1080,
+            "fps": 30,
+            "tbr": 4200,
+            "dynamic_range": "SDR",
+            "url": "https://cdn.example/h264-1080.mp4",
+        },
+        {
+            "format_id": "399-new",
+            "ext": "mp4",
+            "vcodec": "av01.0.08M.08",
+            "acodec": "none",
+            "height": 1080,
+            "fps": 60,
+            "tbr": 2500,
+            "dynamic_range": "SDR",
+            "url": "https://cdn.example/av1-1080.mp4",
+        },
+        {
+            "format_id": "dub-hi",
+            "ext": "webm",
+            "vcodec": "none",
+            "acodec": "opus",
+            "abr": 256,
+            "language": "es",
+            "format_note": "Spanish (auto-dubbed)",
+            "url": "https://cdn.example/audio-dub.webm",
+        },
+        {
+            "format_id": "orig-en",
+            "ext": "webm",
+            "vcodec": "none",
+            "acodec": "opus",
+            "abr": 128,
+            "language": "en",
+            "language_preference": 10,
+            "format_note": "English original",
+            "url": "https://cdn.example/audio-en.webm",
+        },
+    ]
+    backend = YtDlpBackend(runner=_json_runner(payload))
+
+    video_ref = StreamRef(
+        source_url="https://youtube.com/watch?v=abc123",
+        format_id="137-expired",
+        backend_name="yt-dlp",
+        ext="mp4",
+        kind="video",
+        height=1080,
+        fps=30,
+        vcodec="avc1.640028",
+        dynamic_range="SDR",
+    )
+    video_res = backend.probe(video_ref.source_url, stream_ref=video_ref)
+    assert video_res.available is True
+    assert video_res.resolved_stream is not None
+    assert video_res.resolved_stream.format_id == "137-new"
+
+    audio_ref = StreamRef(
+        source_url="https://youtube.com/watch?v=abc123",
+        format_id="251-expired",
+        backend_name="yt-dlp",
+        ext="webm",
+        kind="audio",
+        acodec="opus",
+        language="en",
+        is_original_audio=True,
+        abr_kbps=160,
+    )
+    audio_res = backend.probe(audio_ref.source_url, stream_ref=audio_ref)
+    assert audio_res.available is True
+    assert audio_res.resolved_stream is not None
+    assert audio_res.resolved_stream.format_id == "orig-en"

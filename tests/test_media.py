@@ -9,10 +9,13 @@ import pytest
 from ytdl.media import (
     MediaMetadata,
     PostProcessError,
+    build_audio_copy_command,
     build_mp3_command,
     build_mux_command,
+    choose_audio_container,
     choose_mux_container,
     convert_to_mp3,
+    copy_audio_stream,
     mux_streams,
     probe_media,
     process_outputs,
@@ -144,3 +147,77 @@ def test_convert_to_mp3_invalid_input_preserves_source(tmp_path: Path) -> None:
 
     assert bad_audio.exists()
     assert not out.exists()
+
+
+def test_choose_audio_container_and_copy_command() -> None:
+    assert choose_audio_container(".webm", "opus") == "opus"
+    assert choose_audio_container(".m4a", "aac") == "m4a"
+    assert choose_audio_container(".ogg", "vorbis") == "ogg"
+    meta = MediaMetadata(title="Song", artist="Band", year=2026)
+    cmd = build_audio_copy_command(Path("in.m4a"), Path("out.m4a"), metadata=meta)
+    assert "-c:a" in cmd and "copy" in cmd
+    assert "-movflags" in cmd
+    assert "title=Song" in cmd
+
+
+@pytest.mark.skipif(not _has_ffmpeg(), reason="ffmpeg/ffprobe not installed")
+def test_real_audio_copy_m4a_and_failure_preservation(tmp_path: Path) -> None:
+    audio = _generate_synthetic_audio(tmp_path / "src_audio.m4a")
+    meta = MediaMetadata(title="Lossless Copy", artist="Tester", year=2026)
+
+    outputs = process_outputs(
+        output_mode="audio_copy",
+        output_stem=tmp_path / "copied_track",
+        audio_path=audio,
+        metadata=meta,
+        cleanup_inputs=True,
+    )
+
+    assert len(outputs) == 1
+    out = outputs[0]
+    assert out.suffix == ".m4a" and out.exists()
+    assert not audio.exists()
+    info = probe_media(out)
+    assert any(s["codec_name"] == "aac" for s in info["streams"])
+    assert info["format"]["tags"]["title"] == "Lossless Copy"
+
+    bad = tmp_path / "corrupt_copy.m4a"
+    bad.write_bytes(b"garbage")
+    bad_out = tmp_path / "out.m4a"
+    with pytest.raises(PostProcessError):
+        copy_audio_stream(bad, bad_out)
+    assert bad.exists()
+    assert not bad_out.exists()
+
+
+@pytest.mark.skipif(not _has_ffmpeg(), reason="ffmpeg/ffprobe not installed")
+def test_real_audio_copy_opus_from_webm(tmp_path: Path) -> None:
+    src = tmp_path / "src_opus.webm"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:a",
+            "libopus",
+            str(src),
+        ],
+        check=True,
+    )
+    outputs = process_outputs(
+        output_mode="audio_copy",
+        output_stem=tmp_path / "copied_opus",
+        audio_path=src,
+        metadata=MediaMetadata(title="Opus Track", artist="Artist"),
+        cleanup_inputs=True,
+    )
+    assert len(outputs) == 1
+    out = outputs[0]
+    assert out.suffix == ".opus" and out.exists()
+    info = probe_media(out)
+    assert any(s["codec_name"] == "opus" for s in info["streams"])

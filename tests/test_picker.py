@@ -10,8 +10,11 @@ from ytdl.picker import (
     NonInteractiveError,
     SelectionCancelled,
     build_presets,
+    describe_selection,
     format_bytes,
     pick_format,
+    rank_audio_formats,
+    rank_video_formats,
     select_by_preset,
 )
 
@@ -136,3 +139,157 @@ def test_pick_format_custom_dual_output() -> None:
     assert selection.video is not None and selection.video.format_id == "136"
     assert selection.audio is not None and selection.audio.format_id == "251"
     assert selection.mp3_bitrate_kbps == 320
+
+
+def _rich_video() -> VideoInfo:
+    return VideoInfo(
+        video_id="rich1",
+        title="Codec Compare",
+        url="https://youtube.com/watch?v=rich1",
+        backend_name="yt-dlp",
+        formats=(
+            MediaFormat(
+                format_id="h264-1080",
+                ext="mp4",
+                kind="video",
+                url="https://example/h264.mp4",
+                backend_name="yt-dlp",
+                height=1080,
+                fps=30,
+                vcodec="avc1.640028",
+                tbr_kbps=5000,
+                dynamic_range="SDR",
+                filesize=50_000_000,
+            ),
+            MediaFormat(
+                format_id="av1-1080-hdr",
+                ext="mp4",
+                kind="video",
+                url="https://example/av1.mp4",
+                backend_name="yt-dlp",
+                height=1080,
+                fps=30,
+                vcodec="av01.0.08M.10",
+                tbr_kbps=2500,
+                dynamic_range="HDR10",
+                filesize=25_000_000,
+            ),
+            MediaFormat(
+                format_id="vp9-1080",
+                ext="webm",
+                kind="video",
+                url="https://example/vp9.webm",
+                backend_name="yt-dlp",
+                height=1080,
+                fps=30,
+                vcodec="vp9",
+                tbr_kbps=3200,
+                dynamic_range="SDR",
+                filesize=32_000_000,
+            ),
+            MediaFormat(
+                format_id="drm-4k",
+                ext="mp4",
+                kind="video",
+                url="https://example/drm.mp4",
+                backend_name="yt-dlp",
+                height=2160,
+                fps=60,
+                vcodec="av01.0.12M.10",
+                has_drm=True,
+            ),
+            MediaFormat(
+                format_id="dub-hi",
+                ext="webm",
+                kind="audio",
+                url="https://example/dub.webm",
+                backend_name="yt-dlp",
+                acodec="opus",
+                abr_kbps=256,
+                language="es",
+                is_original_audio=False,
+            ),
+            MediaFormat(
+                format_id="orig-drc",
+                ext="webm",
+                kind="audio",
+                url="https://example/drc.webm",
+                backend_name="yt-dlp",
+                acodec="opus",
+                abr_kbps=160,
+                language="en",
+                is_original_audio=True,
+                is_drc=True,
+            ),
+            MediaFormat(
+                format_id="orig-opus",
+                ext="webm",
+                kind="audio",
+                url="https://example/opus.webm",
+                backend_name="yt-dlp",
+                acodec="opus",
+                abr_kbps=128,
+                language="en",
+                is_original_audio=True,
+                is_drc=False,
+                filesize=2_000_000,
+            ),
+            MediaFormat(
+                format_id="orig-aac",
+                ext="m4a",
+                kind="audio",
+                url="https://example/aac.m4a",
+                backend_name="yt-dlp",
+                acodec="mp4a.40.2",
+                abr_kbps=128,
+                language="en",
+                is_original_audio=True,
+                is_drc=False,
+                filesize=2_100_000,
+            ),
+        ),
+    )
+
+
+def test_quality_vs_compatibility_profiles_and_drm_demotion() -> None:
+    info = _rich_video()
+    videos = [f for f in info.formats if f.kind == "video"]
+    audios = [f for f in info.formats if f.kind == "audio"]
+
+    q_videos = [f.format_id for f in rank_video_formats(videos, profile="quality")]
+    c_videos = [f.format_id for f in rank_video_formats(videos, profile="compatibility")]
+    assert q_videos == ["av1-1080-hdr", "vp9-1080", "h264-1080", "drm-4k"]
+    assert c_videos == ["h264-1080", "vp9-1080", "av1-1080-hdr", "drm-4k"]
+
+    q_audios = [f.format_id for f in rank_audio_formats(audios, profile="quality")]
+    c_audios = [f.format_id for f in rank_audio_formats(audios, profile="compatibility")]
+    assert q_audios[:2] == ["orig-opus", "orig-aac"]
+    assert c_audios[:2] == ["orig-aac", "orig-opus"]
+    assert q_audios[-1] == "dub-hi"
+
+    best_compat = select_by_preset(info, "1080p", profile="compatibility")
+    assert best_compat.video is not None and best_compat.video.format_id == "h264-1080"
+    assert best_compat.audio is not None and best_compat.audio.format_id == "orig-aac"
+
+
+def test_audio_copy_preset_and_describe_selection() -> None:
+    info = _rich_video()
+    copy_sel = select_by_preset(info, "audio-copy", profile="quality")
+    assert copy_sel.output_mode == "audio_copy"
+    assert copy_sel.audio is not None and copy_sel.audio.format_id == "orig-opus"
+
+    copy_summary = describe_selection(copy_sel)
+    assert copy_summary.is_lossless_copy is True
+    assert copy_summary.processing_label == "stream copy"
+    assert copy_summary.is_original_audio is True
+    assert copy_summary.audio_language == "en"
+
+    mp3_summary = describe_selection(select_by_preset(info, "mp3-320"))
+    assert mp3_summary.is_lossless_copy is False
+    assert mp3_summary.container == "mp3"
+    assert "320k transcode" in mp3_summary.processing_label
+
+    compat_merge = describe_selection(select_by_preset(info, "1080p", profile="compatibility"))
+    assert compat_merge.is_lossless_copy is True
+    assert compat_merge.container == "mp4"
+    assert compat_merge.compatibility_stars == 3
