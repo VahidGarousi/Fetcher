@@ -14,6 +14,7 @@ import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderStore
 import dev.ytdl.shared.theme.OmarchyPaletteReader
 import dev.ytdl.shared.ui.DownloaderApp
+import kotlinx.coroutines.delay
 
 fun main() = application {
     val scope = rememberCoroutineScope()
@@ -25,6 +26,13 @@ fun main() = application {
 
     LaunchedEffect(Unit) {
         store.dispatch(DownloaderIntent.Refresh)
+    }
+
+    LaunchedEffect(state.activeCount) {
+        while (state.activeCount > 0) {
+            delay(1500)
+            store.dispatch(DownloaderIntent.Refresh)
+        }
     }
 
     Window(

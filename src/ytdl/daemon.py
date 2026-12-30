@@ -7,15 +7,34 @@ import os
 from pathlib import Path
 import socketserver
 import threading
+import time
 from typing import Any
 
 from ytdl.backends import build_backends
-from ytdl.config import load_config
+from ytdl.config import load_config, resolve_download_stem
+from ytdl.downloader import ResumableDownloader
+from ytdl.media import MediaMetadata, SubtitleInput, process_outputs
+from ytdl.models import ResolvedStream
 from ytdl.paths import resolve_paths
-from ytdl.picker import describe_selection, rank_audio_formats, rank_video_formats, select_by_preset
+from ytdl.picker import (
+    FormatSelection,
+    OutputMode,
+    describe_selection,
+    rank_audio_formats,
+    rank_video_formats,
+    select_by_preset,
+)
 from ytdl.playlist import expand_playlist_url, is_playlist_url
-from ytdl.queue_store import QueueStore
+from ytdl.post_actions import execute_post_action
+from ytdl.queue_store import QueuedJob, QueueStore
 from ytdl.segmented import ALL_CATEGORIES, classify_category
+from ytdl.subtitles import (
+    SubtitleDownloadError,
+    download_subtitle_track,
+    export_subtitles,
+    merge_dual_language_srt,
+    select_subtitle_tracks,
+)
 
 
 def default_socket_path() -> Path:
@@ -171,8 +190,11 @@ class DaemonService:
                         "ext": f.ext,
                         "kind": f.kind,
                         "resolution": f.resolution_label,
+                        "fps": f.fps,
+                        "tbr_kbps": f.tbr_kbps,
                         "vcodec_family": f.vcodec_family,
                         "dynamic_range": f.dynamic_range,
+                        "is_hdr": f.is_hdr,
                         "filesize": f.filesize,
                         "has_drm": f.has_drm,
                     }
@@ -187,6 +209,8 @@ class DaemonService:
                         "ext": f.ext,
                         "acodec_family": f.acodec_family,
                         "abr_kbps": f.abr_kbps,
+                        "sample_rate_hz": f.sample_rate_hz,
+                        "channels": f.channels,
                         "language": f.language,
                         "is_original_audio": f.is_original_audio,
                         "is_drc": f.is_drc,
@@ -266,3 +290,223 @@ def serve_unix(socket_path: Path, service: DaemonService) -> UnixDaemonServer:
 def serve_tcp(host: str, port: int, service: DaemonService) -> TcpDaemonServer:
     """Create and bind a TCP NDJSON daemon server (use loopback unless explicitly remote)."""
     return TcpDaemonServer((host, port), _make_handler(service))
+
+
+def _resolve_job_selection(info: Any, job: QueuedJob) -> FormatSelection:
+    mode: OutputMode = (
+        job.output_mode
+        if job.output_mode in {"merge", "audio_only", "both", "audio_copy"}
+        else "merge"
+    )  # type: ignore[assignment]
+    if job.quality.startswith("fmt:"):
+        spec = job.quality[4:]
+        vid_id, _, aud_id = spec.partition("+")
+        by_id = {f.format_id: f for f in info.formats}
+        v_fmt = by_id.get(vid_id) if vid_id else None
+        a_fmt = by_id.get(aud_id) if aud_id else None
+        if v_fmt is not None and v_fmt.kind == "progressive":
+            return FormatSelection(
+                output_mode=mode,
+                progressive=v_fmt,
+                mp3_bitrate_kbps=job.mp3_bitrate_kbps,
+                label="Custom",
+            )
+        if v_fmt is not None or a_fmt is not None:
+            return FormatSelection(
+                output_mode=mode,
+                video=v_fmt if v_fmt and v_fmt.kind == "video" else None,
+                audio=a_fmt if a_fmt else (v_fmt if v_fmt and v_fmt.kind == "audio" else None),
+                mp3_bitrate_kbps=job.mp3_bitrate_kbps,
+                label="Custom",
+            )
+    profile = job.ranking_profile if job.ranking_profile in {"quality", "compatibility"} else "quality"
+    preset = "audio-copy" if mode == "audio_copy" else ("mp3" if mode == "audio_only" else job.quality)
+    return select_by_preset(
+        info,
+        preset,
+        output_mode=mode,
+        mp3_bitrate_kbps=job.mp3_bitrate_kbps,
+        profile=profile,  # type: ignore[arg-type]
+    )
+
+
+class QueueWorker:
+    """Background worker executing queued jobs from ``QueueStore``."""
+
+    def __init__(self, store: QueueStore, *, poll_interval: float = 0.5) -> None:
+        self.store = store
+        self.poll_interval = poll_interval
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+
+    def _is_interrupted(self, job_id: str) -> bool:
+        cur = self.store.get_job(job_id)
+        return cur is None or cur.status in {"paused", "cancelled"} or self._stop.is_set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            queued = self.store.list_jobs(status="queued")
+            if not queued:
+                self._stop.wait(self.poll_interval)
+                continue
+            job = queued[-1]  # FIFO: list_jobs is newest-first
+            self._run_job(job)
+
+    def _run_job(self, job: QueuedJob) -> None:
+        try:
+            self.store.update_job(job.job_id, status="resolving", error=None)
+            cfg = load_config()
+            backend = build_backends(cfg.to_registry_config())[0]
+            info = backend.resolve(job.url)
+            if self._is_interrupted(job.job_id):
+                return
+            selection = _resolve_job_selection(info, job)
+            stem = resolve_download_stem(Path(job.output_dir), cfg.filename_template, info)
+            est_total = selection.estimated_size_bytes
+            self.store.update_job(
+                job.job_id,
+                title=info.title,
+                media_id=info.video_id or None,
+                backend_name=backend.name,
+                status="downloading",
+                total_bytes=est_total,
+            )
+
+            downloader = ResumableDownloader()
+            downloaded_so_far = 0
+            last_report = time.monotonic()
+
+            def _make_cb(base: int) -> Any:
+                def _cb(cur: int, total: int | None) -> None:
+                    nonlocal last_report
+                    now = time.monotonic()
+                    if now - last_report < 0.25 and (total is None or cur < total):
+                        return
+                    last_report = now
+                    self.store.update_job(
+                        job.job_id,
+                        downloaded_bytes=base + cur,
+                        total_bytes=est_total or total,
+                    )
+
+                return _cb
+
+            video_path: Path | None = None
+            audio_path: Path | None = None
+            progressive_path: Path | None = None
+
+            if selection.video is not None:
+                video_path = Path(f"{stem}.video.{selection.video.ext}")
+                res = downloader.download(
+                    url=selection.video.url,
+                    target_path=video_path,
+                    stream_ref=selection.video.to_stream_ref(info.url),
+                    headers=dict(selection.video.http_headers),
+                    refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
+                    progress_cb=_make_cb(downloaded_so_far),
+                    should_stop=lambda: self._is_interrupted(job.job_id),
+                )
+                if res.status == "paused" or self._is_interrupted(job.job_id):
+                    return
+                downloaded_so_far += res.bytes_downloaded
+
+            if selection.audio is not None:
+                audio_path = Path(f"{stem}.audio.{selection.audio.ext}")
+                res = downloader.download(
+                    url=selection.audio.url,
+                    target_path=audio_path,
+                    stream_ref=selection.audio.to_stream_ref(info.url),
+                    headers=dict(selection.audio.http_headers),
+                    refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
+                    progress_cb=_make_cb(downloaded_so_far),
+                    should_stop=lambda: self._is_interrupted(job.job_id),
+                )
+                if res.status == "paused" or self._is_interrupted(job.job_id):
+                    return
+                downloaded_so_far += res.bytes_downloaded
+
+            if selection.progressive is not None:
+                progressive_path = Path(f"{stem}.{selection.progressive.ext}")
+                res = downloader.download(
+                    url=selection.progressive.url,
+                    target_path=progressive_path,
+                    stream_ref=selection.progressive.to_stream_ref(info.url),
+                    headers=dict(selection.progressive.http_headers),
+                    refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
+                    progress_cb=_make_cb(downloaded_so_far),
+                    should_stop=lambda: self._is_interrupted(job.job_id),
+                )
+                if res.status == "paused" or self._is_interrupted(job.job_id):
+                    return
+                downloaded_so_far += res.bytes_downloaded
+
+            self.store.update_job(job.job_id, status="merging")
+            sub_paths: list[Path] = []
+            embedded_subs: list[SubtitleInput] = []
+            if job.sub_langs and (job.dual_subs or job.embed_subs or job.sub_format):
+                selected_tracks, _ = select_subtitle_tracks(info, job.sub_langs)
+                fetched_cues: list[tuple[str, list]] = []
+                for idx, sel in enumerate(selected_tracks):
+                    try:
+                        cues = download_subtitle_track(sel)
+                    except SubtitleDownloadError:
+                        continue
+                    fetched_cues.append((sel.track.lang, cues))
+                    out_sub = Path(f"{stem}.{sel.track.lang}.{job.sub_format}")
+                    export_subtitles(cues, out_sub, fmt=job.sub_format, lang=sel.track.lang, bom=job.sub_bom)  # type: ignore[arg-type]
+                    sub_paths.append(out_sub)
+                    if job.embed_subs:
+                        srt_path = Path(f"{stem}.{sel.track.lang}.srt")
+                        if not srt_path.exists():
+                            export_subtitles(cues, srt_path, fmt="srt", lang=sel.track.lang, bom=job.sub_bom)
+                            sub_paths.append(srt_path)
+                        embedded_subs.append(
+                            SubtitleInput(path=srt_path, lang=sel.track.lang, title=sel.track.name, is_default=(idx == 0))
+                        )
+                if job.dual_subs and len(fetched_cues) >= 2:
+                    (l1, c1), (l2, c2) = fetched_cues[0], fetched_cues[1]
+                    dual_path = Path(f"{stem}.{l1}+{l2}.srt")
+                    dual_text = merge_dual_language_srt(c1, c2, primary_lang=l1, secondary_lang=l2)
+                    dual_path.write_text(dual_text, encoding="utf-8-sig" if job.sub_bom else "utf-8")
+                    sub_paths.append(dual_path)
+
+            outputs = process_outputs(
+                output_mode=selection.output_mode,
+                output_stem=stem,
+                video_path=video_path,
+                audio_path=audio_path,
+                progressive_path=progressive_path,
+                mp3_bitrate_kbps=selection.mp3_bitrate_kbps,
+                metadata=MediaMetadata(title=info.title, artist=info.uploader, year=info.upload_year),
+                subtitles=embedded_subs,
+                chapters=info.chapters if job.embed_chapters else (),
+            )
+            all_outputs = tuple(str(p) for p in [*outputs, *sub_paths])
+            self.store.update_job(
+                job.job_id,
+                status="completed",
+                downloaded_bytes=downloaded_so_far,
+                total_bytes=downloaded_so_far or est_total,
+                speed_bps=0.0,
+                output_paths=all_outputs,
+            )
+            if info.video_id:
+                self.store.mark_archived(info.video_id, title=info.title, source_url=info.url)
+            settings = self.store.get_settings()
+            action = str(settings.get("post_action") or "notify")
+            if action == "notify":
+                execute_post_action("notify", title="ytdl", body=f"Completed: {info.title}")
+        except Exception as exc:
+            if not self._is_interrupted(job.job_id):
+                self.store.update_job(job.job_id, status="failed", speed_bps=0.0, error=str(exc))

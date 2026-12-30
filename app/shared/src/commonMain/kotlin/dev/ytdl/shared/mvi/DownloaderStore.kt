@@ -33,6 +33,7 @@ class DownloaderStore(
     private fun handleSideEffects(intent: DownloaderIntent) {
         when (intent) {
             DownloaderIntent.Refresh -> launchLoadJobs()
+            DownloaderIntent.FetchUrl -> launchFetchUrl()
             DownloaderIntent.SubmitDraft -> launchAddJob()
             is DownloaderIntent.PauseJob -> launchJobAction { engine.pauseJob(intent.jobId) }
             is DownloaderIntent.ResumeJob -> launchJobAction { engine.resumeJob(intent.jobId) }
@@ -62,6 +63,19 @@ class DownloaderStore(
         }
     }
 
+    private fun launchFetchUrl() {
+        val draft = _state.value.draft
+        if (draft.url.isBlank()) {
+            dispatch(DownloaderIntent.FetchFailed("Please enter a URL first"))
+            return
+        }
+        scope.launch {
+            runCatching { engine.resolveUrl(draft.url.trim(), draft.rankingProfile) }
+                .onSuccess { media -> dispatch(DownloaderIntent.UrlResolved(media)) }
+                .onFailure { err -> dispatch(DownloaderIntent.FetchFailed(err.message ?: "Failed to fetch formats")) }
+        }
+    }
+
     private fun launchAddJob() {
         val draft = _state.value.draft
         if (draft.url.isBlank()) {
@@ -74,7 +88,19 @@ class DownloaderStore(
                 engine.addJob(draft)
                 engine.listJobs()
             }.onSuccess { jobs ->
-                _state.update { it.copy(draft = it.draft.copy(url = "")) }
+                _state.update {
+                    it.copy(
+                        draft = it.draft.copy(
+                            url = "",
+                            title = "",
+                            mediaId = null,
+                            resolvedMedia = null,
+                            selectedVideoId = null,
+                            selectedAudioId = null,
+                            fetchError = null,
+                        )
+                    )
+                }
                 dispatch(DownloaderIntent.JobsLoaded(jobs = jobs, connected = true))
                 _effects.tryEmit(DownloaderEffect.ShowMessage("Queued download"))
             }.onFailure { err ->

@@ -3,10 +3,14 @@ package dev.ytdl.shared
 import dev.ytdl.shared.i18n.localizeDigits
 import dev.ytdl.shared.i18n.stringsFor
 import dev.ytdl.shared.model.AppLanguage
+import dev.ytdl.shared.model.AudioFormatOption
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.OutputMode
+import dev.ytdl.shared.model.ResolvedMedia
+import dev.ytdl.shared.model.VideoFilter
+import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderReducer
 import dev.ytdl.shared.mvi.DownloaderState
@@ -64,5 +68,33 @@ class DownloaderReducerTest {
         val done = active.copy(status = JobStatus.COMPLETED, downloadedBytes = 100)
         assertFalse(done.isActive)
         assertEquals(1.0f, done.progress)
+    }
+
+    @Test
+    fun fetchUrlSelectsFormatsFiltersAndBuildsQualitySpec() {
+        val media = ResolvedMedia(
+            videoId = "abc",
+            title = "Sample",
+            url = "https://youtu.be/abc",
+            videos = listOf(
+                VideoFormatOption("137", "mp4", "video", "1080p", vcodecFamily = "h264", filesize = 40_000_000),
+                VideoFormatOption("18", "mp4", "progressive", "360p", vcodecFamily = "h264", filesize = 10_000_000),
+            ),
+            audios = listOf(
+                AudioFormatOption("251", "webm", acodecFamily = "opus", abrKbps = 160.0, language = "en", isOriginalAudio = true, filesize = 4_000_000),
+            ),
+        )
+        var state = DownloaderReducer.reduce(DownloaderState(), DownloaderIntent.UpdateDraftUrl("https://youtu.be/abc"))
+        state = DownloaderReducer.reduce(state, DownloaderIntent.FetchUrl)
+        assertTrue(state.draft.isFetching)
+        state = DownloaderReducer.reduce(state, DownloaderIntent.UrlResolved(media))
+        assertFalse(state.draft.isFetching)
+        assertEquals("fmt:137+251", state.draft.effectiveQualitySpec)
+        assertEquals(44_000_000L, state.draft.estimatedBytes)
+
+        state = DownloaderReducer.reduce(state, DownloaderIntent.UpdateDraftVideoFilter(VideoFilter.WITH_SOUND))
+        assertEquals(listOf("18"), state.draft.filteredVideos.map { it.formatId })
+        assertEquals("fmt:18", state.draft.effectiveQualitySpec)
+        assertEquals(10_000_000L, state.draft.estimatedBytes)
     }
 }

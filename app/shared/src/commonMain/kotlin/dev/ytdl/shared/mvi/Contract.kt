@@ -8,6 +8,8 @@ import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.OutputMode
 import dev.ytdl.shared.model.PostAction
 import dev.ytdl.shared.model.RankingProfile
+import dev.ytdl.shared.model.ResolvedMedia
+import dev.ytdl.shared.model.VideoFilter
 
 data class DownloaderState(
     val isLoading: Boolean = false,
@@ -42,6 +44,13 @@ sealed interface DownloaderIntent {
     data class OpenAddDialog(val prefillUrl: String = "") : DownloaderIntent
     data object CloseAddDialog : DownloaderIntent
     data class UpdateDraftUrl(val url: String) : DownloaderIntent
+    data object FetchUrl : DownloaderIntent
+    data class UrlResolved(val media: ResolvedMedia) : DownloaderIntent
+    data class FetchFailed(val message: String) : DownloaderIntent
+    data class UpdateDraftVideoFilter(val filter: VideoFilter) : DownloaderIntent
+    data class SelectVideoFormat(val formatId: String?) : DownloaderIntent
+    data class SelectAudioFormat(val formatId: String?) : DownloaderIntent
+    data class ToggleSubtitleLang(val lang: String) : DownloaderIntent
     data class UpdateDraftQuality(val quality: String) : DownloaderIntent
     data class UpdateDraftProfile(val profile: RankingProfile) : DownloaderIntent
     data class UpdateDraftOutputMode(val mode: OutputMode) : DownloaderIntent
@@ -85,7 +94,60 @@ object DownloaderReducer {
             draft = if (intent.prefillUrl.isNotBlank()) state.draft.copy(url = intent.prefillUrl) else state.draft,
         )
         DownloaderIntent.CloseAddDialog -> state.copy(addDialogOpen = false)
-        is DownloaderIntent.UpdateDraftUrl -> state.copy(draft = state.draft.copy(url = intent.url))
+        is DownloaderIntent.UpdateDraftUrl -> state.copy(
+            draft = state.draft.copy(
+                url = intent.url,
+                fetchError = null,
+                resolvedMedia = if (intent.url != state.draft.url) null else state.draft.resolvedMedia,
+                selectedVideoId = if (intent.url != state.draft.url) null else state.draft.selectedVideoId,
+                selectedAudioId = if (intent.url != state.draft.url) null else state.draft.selectedAudioId,
+            )
+        )
+        DownloaderIntent.FetchUrl -> state.copy(
+            draft = state.draft.copy(isFetching = true, fetchError = null)
+        )
+        is DownloaderIntent.UrlResolved -> {
+            val firstVideo = intent.media.videos.firstOrNull { !it.hasDrm } ?: intent.media.videos.firstOrNull()
+            val firstAudio = intent.media.audios.firstOrNull()
+            val availSubs = intent.media.subtitles.map { it.lang }.distinct()
+            val defaultSubs = listOf("fa", "en").filter { it in availSubs }
+            state.copy(
+                draft = state.draft.copy(
+                    isFetching = false,
+                    fetchError = null,
+                    resolvedMedia = intent.media,
+                    title = intent.media.title,
+                    mediaId = intent.media.videoId.ifBlank { null },
+                    selectedVideoId = firstVideo?.formatId,
+                    selectedAudioId = firstAudio?.formatId,
+                    subLangs = if (defaultSubs.isNotEmpty()) defaultSubs.joinToString(",") else state.draft.subLangs,
+                )
+            )
+        }
+        is DownloaderIntent.FetchFailed -> state.copy(
+            draft = state.draft.copy(isFetching = false, fetchError = intent.message)
+        )
+        is DownloaderIntent.UpdateDraftVideoFilter -> {
+            val filtered = state.draft.copy(videoFilter = intent.filter).filteredVideos
+            val keep = filtered.any { it.formatId == state.draft.selectedVideoId }
+            state.copy(
+                draft = state.draft.copy(
+                    videoFilter = intent.filter,
+                    selectedVideoId = if (keep) state.draft.selectedVideoId else filtered.firstOrNull()?.formatId,
+                )
+            )
+        }
+        is DownloaderIntent.SelectVideoFormat -> state.copy(
+            draft = state.draft.copy(selectedVideoId = intent.formatId)
+        )
+        is DownloaderIntent.SelectAudioFormat -> state.copy(
+            draft = state.draft.copy(selectedAudioId = intent.formatId)
+        )
+        is DownloaderIntent.ToggleSubtitleLang -> {
+            val current = state.draft.subLangs.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+            if (intent.lang in current) current.remove(intent.lang) else current.add(intent.lang)
+            state.copy(draft = state.draft.copy(subLangs = current.joinToString(",")))
+        }
         is DownloaderIntent.UpdateDraftQuality -> state.copy(draft = state.draft.copy(quality = intent.quality))
         is DownloaderIntent.UpdateDraftProfile -> state.copy(draft = state.draft.copy(rankingProfile = intent.profile))
         is DownloaderIntent.UpdateDraftOutputMode -> state.copy(draft = state.draft.copy(outputMode = intent.mode))

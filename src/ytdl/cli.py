@@ -835,6 +835,7 @@ def daemon(
     """Run the headless NDJSON RPC daemon for desktop/mobile clients and bar plugins."""
     from ytdl.daemon import (
         DaemonService,
+        QueueWorker,
         default_queue_db_path,
         default_socket_path,
         serve_tcp,
@@ -844,6 +845,8 @@ def daemon(
 
     store = QueueStore(db_path or default_queue_db_path(), recover_inflight=True)
     service = DaemonService(store)
+    worker = QueueWorker(store)
+    worker.start()
     if tcp:
         host, port_s = tcp.rsplit(":", 1)
         server = serve_tcp(host.strip(), int(port_s.strip()), service)
@@ -857,6 +860,7 @@ def daemon(
     except KeyboardInterrupt:
         pass
     finally:
+        worker.stop()
         server.server_close()
         store.close()
 

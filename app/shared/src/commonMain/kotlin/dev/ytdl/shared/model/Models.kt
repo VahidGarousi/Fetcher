@@ -50,6 +50,57 @@ enum class AppLanguage(val code: String, val isRtl: Boolean) {
     FA("fa", true),
 }
 
+enum class VideoFilter {
+    ALL,
+    WITH_SOUND,
+    VIDEO_ONLY,
+}
+
+data class VideoFormatOption(
+    val formatId: String,
+    val ext: String,
+    val kind: String,
+    val resolution: String,
+    val fps: Double? = null,
+    val tbrKbps: Double? = null,
+    val vcodecFamily: String? = null,
+    val dynamicRange: String? = null,
+    val isHdr: Boolean = false,
+    val filesize: Long? = null,
+    val hasDrm: Boolean = false,
+)
+
+data class AudioFormatOption(
+    val formatId: String,
+    val ext: String,
+    val acodecFamily: String? = null,
+    val abrKbps: Double? = null,
+    val sampleRateHz: Int? = null,
+    val channels: Int? = null,
+    val language: String? = null,
+    val isOriginalAudio: Boolean = false,
+    val isDrc: Boolean = false,
+    val filesize: Long? = null,
+)
+
+data class SubtitleOption(
+    val lang: String,
+    val name: String? = null,
+    val isAuto: Boolean = false,
+)
+
+data class ResolvedMedia(
+    val videoId: String,
+    val title: String,
+    val url: String,
+    val uploader: String? = null,
+    val durationSeconds: Int? = null,
+    val chaptersCount: Int = 0,
+    val videos: List<VideoFormatOption> = emptyList(),
+    val audios: List<AudioFormatOption> = emptyList(),
+    val subtitles: List<SubtitleOption> = emptyList(),
+)
+
 data class DownloadJob(
     val id: String,
     val url: String,
@@ -84,15 +135,68 @@ data class DownloadJob(
 
 data class AddJobDraft(
     val url: String = "",
+    val title: String = "",
+    val mediaId: String? = null,
     val quality: String = "best",
     val rankingProfile: RankingProfile = RankingProfile.QUALITY,
     val outputMode: OutputMode = OutputMode.MERGE,
+    val videoFilter: VideoFilter = VideoFilter.ALL,
+    val selectedVideoId: String? = null,
+    val selectedAudioId: String? = null,
     val subLangs: String = "fa,en",
     val dualSubs: Boolean = false,
     val embedSubs: Boolean = false,
     val embedChapters: Boolean = true,
     val subBom: Boolean = false,
-)
+    val isFetching: Boolean = false,
+    val fetchError: String? = null,
+    val resolvedMedia: ResolvedMedia? = null,
+) {
+    val selectedVideo: VideoFormatOption?
+        get() = resolvedMedia?.videos?.firstOrNull { it.formatId == selectedVideoId }
+
+    val selectedAudio: AudioFormatOption?
+        get() = resolvedMedia?.audios?.firstOrNull { it.formatId == selectedAudioId }
+
+    val filteredVideos: List<VideoFormatOption>
+        get() {
+            val all = resolvedMedia?.videos.orEmpty()
+            return when (videoFilter) {
+                VideoFilter.ALL -> all
+                VideoFilter.WITH_SOUND -> all.filter { it.kind == "progressive" }
+                VideoFilter.VIDEO_ONLY -> all.filter { it.kind == "video" }
+            }
+        }
+
+    val estimatedBytes: Long?
+        get() {
+            val sizes = mutableListOf<Long>()
+            if (outputMode == OutputMode.MERGE || outputMode == OutputMode.BOTH) {
+                selectedVideo?.filesize?.let { sizes.add(it) }
+                if (selectedVideo?.kind != "progressive") {
+                    selectedAudio?.filesize?.let { sizes.add(it) }
+                }
+            } else {
+                (selectedAudio?.filesize ?: selectedVideo?.filesize)?.let { sizes.add(it) }
+            }
+            return if (sizes.isEmpty()) null else sizes.sum()
+        }
+
+    val effectiveQualitySpec: String
+        get() = when {
+            outputMode == OutputMode.AUDIO_COPY ->
+                if (selectedAudioId != null) "fmt:+$selectedAudioId" else "audio-copy"
+            outputMode == OutputMode.AUDIO_ONLY ->
+                if (selectedAudioId != null) "fmt:+$selectedAudioId" else "mp3"
+            selectedVideoId != null && selectedVideo?.kind == "progressive" ->
+                "fmt:$selectedVideoId"
+            selectedVideoId != null && selectedAudioId != null ->
+                "fmt:$selectedVideoId+$selectedAudioId"
+            selectedVideoId != null ->
+                "fmt:$selectedVideoId"
+            else -> quality
+        }
+}
 
 data class AppSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,

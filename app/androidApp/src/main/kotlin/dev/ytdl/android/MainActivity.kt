@@ -11,12 +11,16 @@ import dev.ytdl.shared.engine.DownloaderEngine
 import dev.ytdl.shared.model.AddJobDraft
 import dev.ytdl.shared.model.AppSettings
 import dev.ytdl.shared.model.DownloadJob
+import dev.ytdl.shared.model.RankingProfile
+import dev.ytdl.shared.model.ResolvedMedia
 import dev.ytdl.shared.mvi.DownloaderStore
 import dev.ytdl.shared.ui.DownloaderApp
 import java.util.Locale
 
 private class UnconfiguredRemoteEngine : DownloaderEngine {
     override suspend fun ping(): Boolean = false
+    override suspend fun resolveUrl(url: String, profile: RankingProfile): ResolvedMedia =
+        error("Configure daemon TCP endpoint or enable on-device engine")
     override suspend fun listJobs(): List<DownloadJob> = emptyList()
     override suspend fun addJob(draft: AddJobDraft): DownloadJob =
         error("Configure daemon TCP endpoint or enable on-device engine")
