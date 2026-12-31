@@ -17,23 +17,23 @@ CATEGORY_EXTENSIONS: dict[str, set[str]] = {
     "video": {".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".m4v"},
     "audio": {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac"},
     "subtitles": {".srt", ".vtt", ".ass", ".ssa", ".txt"},
-    "archives": {".zip", ".tar", ".gz", ".xz", ".bz2", ".7z", ".rar", ".zst"},
-    "documents": {".pdf", ".epub", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".md"},
-    "programs": {".appimage", ".deb", ".rpm", ".pkg", ".dmg", ".exe", ".msi", ".iso", ".apk"},
 }
 
-ALL_CATEGORIES = ("video", "audio", "subtitles", "archives", "documents", "programs", "other")
+ALL_CATEGORIES = ("video", "audio", "subtitles", "playlists")
 
 
 def classify_category(filename_or_url: str) -> str:
-    """Assign a normalized download category based on filename or URL extension."""
+    """Assign a media-focused download category based on playlist URL or extension."""
+    lowered = filename_or_url.lower()
+    if "list=" in lowered or "/playlist" in lowered:
+        return "playlists"
     parsed = urlparse(filename_or_url)
     path_text = parsed.path or filename_or_url
     suffix = Path(path_text).suffix.lower()
     for category, extensions in CATEGORY_EXTENSIONS.items():
         if suffix in extensions:
             return category
-    return "other"
+    return "video"
 
 
 class BandwidthLimiter:

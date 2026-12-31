@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -35,10 +35,10 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,36 +59,43 @@ import dev.ytdl.shared.i18n.AppStrings
 import dev.ytdl.shared.i18n.localizeDigits
 import dev.ytdl.shared.i18n.stringsFor
 import dev.ytdl.shared.model.AppLanguage
-import dev.ytdl.shared.model.AudioFormatOption
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.OutputMode
+import dev.ytdl.shared.model.PlaylistItemDraft
 import dev.ytdl.shared.model.PostAction
-import dev.ytdl.shared.model.RankingProfile
-import dev.ytdl.shared.model.ResolvedMedia
+import dev.ytdl.shared.model.QueueView
+import dev.ytdl.shared.model.SimpleQualityPreset
+import dev.ytdl.shared.model.ThemeMode
+import dev.ytdl.shared.model.ThemePreset
 import dev.ytdl.shared.model.VideoFilter
-import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.theme.DownloaderPalette
 import dev.ytdl.shared.theme.DownloaderTheme
+import dev.ytdl.shared.theme.resolvePalette
 
 @Composable
 fun DownloaderApp(
     state: DownloaderState,
     onIntent: (DownloaderIntent) -> Unit,
-    palette: DownloaderPalette = DownloaderPalette(),
+    palette: DownloaderPalette? = null,
     systemLanguageCode: String = "en",
 ) {
+    val activePalette = resolvePalette(
+        preset = state.settings.themePreset,
+        mode = state.settings.themeMode,
+        omarchyPalette = palette,
+    )
     val strings = stringsFor(state.settings.language, systemLanguageCode)
     val direction = if (strings.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
-    DownloaderTheme(palette = palette) {
+    DownloaderTheme(palette = activePalette) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = palette.background,
+                color = activePalette.background,
             ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val isWide = maxWidth >= 760.dp
@@ -97,19 +104,19 @@ fun DownloaderApp(
                             Sidebar(
                                 state = state,
                                 strings = strings,
-                                palette = palette,
+                                palette = activePalette,
                                 onIntent = onIntent,
                             )
                             Box(
                                 modifier = Modifier
                                     .width(1.dp)
                                     .fillMaxHeight()
-                                    .background(palette.border),
+                                    .background(activePalette.border),
                             )
                             MainWorkspace(
                                 state = state,
                                 strings = strings,
-                                palette = palette,
+                                palette = activePalette,
                                 isWide = true,
                                 onIntent = onIntent,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -120,13 +127,13 @@ fun DownloaderApp(
                             MobileHeader(
                                 state = state,
                                 strings = strings,
-                                palette = palette,
+                                palette = activePalette,
                                 onIntent = onIntent,
                             )
                             MainWorkspace(
                                 state = state,
                                 strings = strings,
-                                palette = palette,
+                                palette = activePalette,
                                 isWide = false,
                                 onIntent = onIntent,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -136,11 +143,27 @@ fun DownloaderApp(
                 }
             }
 
+            if (state.addDialogOpen) {
+                SingleVideoDialog(
+                    state = state,
+                    strings = strings,
+                    palette = activePalette,
+                    onIntent = onIntent,
+                )
+            }
+            if (state.playlistDialogOpen) {
+                PlaylistBatchDialog(
+                    state = state,
+                    strings = strings,
+                    palette = activePalette,
+                    onIntent = onIntent,
+                )
+            }
             if (state.settingsOpen) {
                 SettingsDialog(
                     state = state,
                     strings = strings,
-                    palette = palette,
+                    palette = activePalette,
                     onIntent = onIntent,
                 )
             }
@@ -156,144 +179,234 @@ private fun Sidebar(
     onIntent: (DownloaderIntent) -> Unit,
 ) {
     val useFa = state.settings.usePersianDigits
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(palette.cornerRadiusDp.dp)
 
     Column(
         modifier = Modifier
-            .width(224.dp)
+            .width(236.dp)
             .fillMaxHeight()
             .background(palette.surface)
-            .padding(horizontal = 14.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 14.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Brand Header
+        // Brand + calm Ready dot
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(palette.accent),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("↓", color = palette.onAccent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("↓", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
             Column {
-                Text(
-                    text = strings.appTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.foreground,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = if (state.daemonConnected) strings.daemonConnected else "Offline",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.daemonConnected) palette.success else palette.warning,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        DownloadCategory.entries.forEach { category ->
-            val isSelected = category == state.selectedCategory
-            val count = if (category == DownloadCategory.ALL) {
-                state.jobs.size
-            } else {
-                state.jobs.count { it.category == category }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(if (isSelected) palette.accent.copy(alpha = 0.14f) else Color.Transparent)
-                    .clickable { onIntent(DownloaderIntent.SelectCategory(category)) }
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+                Text(strings.appTitle, color = palette.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
-                            .background(if (isSelected) palette.accent else categoryColor(category, palette).copy(alpha = 0.65f)),
+                            .background(if (state.daemonConnected) palette.success else palette.warning),
                     )
                     Text(
-                        text = strings.categoryNames[category] ?: category.wireName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isSelected) palette.accent else palette.foreground,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        if (state.daemonConnected) strings.readyLabel else strings.offlineLabel,
+                        color = if (state.daemonConnected) palette.success else palette.warning,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
-                if (count > 0) {
+            }
+        }
+
+        // Calm 3-item navigation: Downloading, Done, All
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(QueueView.ACTIVE, QueueView.DONE, QueueView.ALL).forEach { view ->
+                val selected = state.selectedView == view
+                val count = when (view) {
+                    QueueView.ACTIVE -> state.ongoingCount
+                    QueueView.DONE -> state.doneCount
+                    QueueView.ALL -> state.jobs.size
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(if (selected) palette.accentSoft else Color.Transparent)
+                        .clickable { onIntent(DownloaderIntent.SelectView(view)) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = strings.viewNames[view] ?: view.name,
+                        color = if (selected) palette.foreground else palette.muted,
+                        fontSize = 13.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
                     Text(
                         text = localizeDigits(count.toString(), useFa),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) palette.accent else palette.muted,
+                        color = if (selected) palette.accent else palette.dim,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
         }
 
         Spacer(Modifier.weight(1f))
-        HorizontalDivider(color = palette.border)
-        Spacer(Modifier.height(8.dp))
 
-        // Quick language toggle pill
-        Row(
+        // Always 1-click-away Quick Controls (Speed + When Done)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(palette.elevated)
+                .background(palette.background)
                 .border(1.dp, palette.border, shape)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            listOf(AppLanguage.EN to "EN", AppLanguage.FA to "فارسی").forEach { (lang, label) ->
-                val active = state.settings.language == lang ||
-                    (state.settings.language == AppLanguage.SYSTEM && lang == AppLanguage.EN)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (active) palette.accent else Color.Transparent)
-                        .clickable { onIntent(DownloaderIntent.SetLanguage(lang)) }
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (active) palette.onAccent else palette.muted,
-                    )
-                }
-            }
+            QuickCycleRow(
+                label = strings.speedLabel,
+                value = if (state.settings.speedLimitKbps <= 0) {
+                    strings.fullSpeed
+                } else {
+                    localizeDigits("${state.settings.speedLimitKbps / 1024.0} MB/s".replace(".0 ", " "), useFa)
+                },
+                palette = palette,
+                onClick = {
+                    val steps = listOf(0, 1024, 2048, 5120, 10240)
+                    val nextIdx = (steps.indexOf(state.settings.speedLimitKbps) + 1) % steps.size
+                    onIntent(DownloaderIntent.SetSpeedLimitKbps(steps[nextIdx]))
+                },
+            )
+            QuickCycleRow(
+                label = strings.whenDoneLabel,
+                value = strings.postActionNames[state.settings.postAction] ?: "Notify",
+                palette = palette,
+                onClick = {
+                    val actions = PostAction.entries
+                    val next = actions[(actions.indexOf(state.settings.postAction) + 1) % actions.size]
+                    onIntent(DownloaderIntent.SetPostAction(next))
+                },
+            )
         }
 
-        Spacer(Modifier.height(6.dp))
-
+        // Settings button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .clickable { onIntent(DownloaderIntent.OpenSettings(true)) }
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("⚙", color = palette.muted, fontSize = 14.sp)
-            Text(
-                text = strings.settings,
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.foreground,
-            )
+            Text(strings.settings, color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+
+        // Theme Style: Fetchly | DocBox | Omarchy
+        SegmentedRow(
+            options = ThemePreset.entries.map { it to (strings.themeNames[it] ?: it.name) },
+            selected = state.settings.themePreset,
+            palette = palette,
+            onSelect = { onIntent(DownloaderIntent.SetThemePreset(it)) },
+        )
+
+        // Mode: Dark | Light
+        SegmentedRow(
+            options = listOf(
+                ThemeMode.DARK to "☾ ${strings.modeNames[ThemeMode.DARK]}",
+                ThemeMode.LIGHT to "☀ ${strings.modeNames[ThemeMode.LIGHT]}",
+            ),
+            selected = state.settings.themeMode,
+            palette = palette,
+            onSelect = { onIntent(DownloaderIntent.SetThemeMode(it)) },
+        )
+
+        // Language: EN | فارسی
+        SegmentedRow(
+            options = listOf(AppLanguage.EN to "EN", AppLanguage.FA to "فارسی"),
+            selected = if (strings.isRtl) AppLanguage.FA else AppLanguage.EN,
+            palette = palette,
+            onSelect = { lang ->
+                onIntent(DownloaderIntent.SetLanguage(lang))
+                onIntent(DownloaderIntent.SetPersianDigits(lang == AppLanguage.FA))
+            },
+        )
+    }
+}
+
+@Composable
+private fun QuickCycleRow(
+    label: String,
+    value: String,
+    palette: DownloaderPalette,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = palette.muted, fontSize = 12.sp)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(palette.surface)
+                .border(1.dp, palette.border, RoundedCornerShape(7.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Text(value, color = palette.foreground, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun <T> SegmentedRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    palette: DownloaderPalette,
+    onSelect: (T) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(palette.background)
+            .border(1.dp, palette.border, RoundedCornerShape(9.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { (item, label) ->
+            val active = item == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (active) palette.accent else Color.Transparent)
+                    .clickable { onSelect(item) }
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (active) palette.onAccent else palette.muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -309,71 +422,49 @@ private fun MobileHeader(
         modifier = Modifier
             .fillMaxWidth()
             .background(palette.surface)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(palette.accent),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("↓", color = palette.onAccent, fontWeight = FontWeight.Bold)
-                }
+                Text("↓", color = palette.onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(strings.appTitle, color = palette.foreground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = strings.appTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.foreground,
-                    fontWeight = FontWeight.Bold,
-                )
-                StatusDot(
+                    if (state.daemonConnected) strings.readyLabel else strings.offlineLabel,
                     color = if (state.daemonConnected) palette.success else palette.warning,
-                    label = if (state.daemonConnected) strings.daemonConnected else "Offline",
-                    palette = palette,
+                    fontSize = 11.sp,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = {
-                        val next = if (strings.isRtl) AppLanguage.EN else AppLanguage.FA
-                        onIntent(DownloaderIntent.SetLanguage(next))
-                    },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text(if (strings.isRtl) "EN" else "FA", color = palette.muted)
-                }
-                TextButton(
-                    onClick = { onIntent(DownloaderIntent.OpenSettings(true)) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text("⚙", color = palette.foreground, fontSize = 15.sp)
-                }
+            TextButton(onClick = {
+                val next = if (state.settings.themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
+                onIntent(DownloaderIntent.SetThemeMode(next))
+            }) {
+                Text(if (state.settings.themeMode == ThemeMode.DARK) "☀" else "☾", fontSize = 16.sp)
+            }
+            TextButton(onClick = { onIntent(DownloaderIntent.OpenSettings(true)) }) {
+                Text("⚙", fontSize = 16.sp)
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            DownloadCategory.entries.forEach { cat ->
-                SegmentChip(
-                    label = strings.categoryNames[cat] ?: cat.wireName,
-                    selected = state.selectedCategory == cat,
-                    palette = palette,
-                    onClick = { onIntent(DownloaderIntent.SelectCategory(cat)) },
-                )
-            }
-        }
-        HorizontalDivider(color = palette.border)
+        SegmentedRow(
+            options = listOf(QueueView.ACTIVE, QueueView.DONE, QueueView.ALL).map {
+                it to (strings.viewNames[it] ?: it.name)
+            },
+            selected = state.selectedView,
+            palette = palette,
+            onSelect = { onIntent(DownloaderIntent.SelectView(it)) },
+        )
     }
 }
 
@@ -386,611 +477,182 @@ private fun MainWorkspace(
     onIntent: (DownloaderIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val draft = state.draft
     val useFa = state.settings.usePersianDigits
     val cardShape = RoundedCornerShape(palette.cornerRadiusDp.dp)
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = if (isWide) 24.dp else 14.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    Column(
+        modifier = modifier
+            .padding(horizontal = if (isWide) 28.dp else 14.dp, vertical = if (isWide) 28.dp else 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Offline banner
-        if (!state.daemonConnected) {
-            item(key = "offline_banner") {
+        Column(
+            modifier = Modifier.fillMaxSize().widthIn(max = 800.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            // Calm Hero + ONE paste box + ONE Get button
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isWide) {
+                    Text(
+                        strings.heroTitle,
+                        color = palette.foreground,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        strings.heroSubtitle,
+                        color = palette.muted,
+                        fontSize = 13.5.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(palette.warning.copy(alpha = 0.11f))
-                        .border(1.dp, palette.warning.copy(alpha = 0.35f), cardShape)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .clip(RoundedCornerShape((palette.cornerRadiusDp + 2).dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.border, RoundedCornerShape((palette.cornerRadiusDp + 2).dp))
+                        .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = strings.daemonOffline,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.foreground,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { onIntent(DownloaderIntent.Refresh) }) {
-                        Text(strings.refresh, color = palette.warning)
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (state.draft.url.isEmpty()) {
+                            Text(strings.pastePlaceholder, color = palette.dim, fontSize = 14.sp)
+                        }
+                        BasicTextField(
+                            value = state.draft.url,
+                            onValueChange = { onIntent(DownloaderIntent.UpdateDraftUrl(it)) },
+                            singleLine = true,
+                            cursorBrush = SolidColor(palette.accent),
+                            textStyle = TextStyle(color = palette.foreground, fontSize = 14.sp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Button(
+                        onClick = { onIntent(DownloaderIntent.SmartFetch) },
+                        enabled = state.draft.url.isNotBlank() && !state.draft.isFetching,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = palette.onAccent,
+                        ),
+                    ) {
+                        if (state.draft.isFetching) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = palette.onAccent,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.gettingButton, fontSize = 13.sp)
+                        } else {
+                            Text(strings.getButton, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
-        }
 
-        // Error banner
-        state.errorMessage?.let { msg ->
-            item(key = "error_banner") {
+            if (state.errorMessage != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(cardShape)
-                        .background(palette.danger.copy(alpha = 0.12f))
+                        .background(palette.dangerSoft)
                         .border(1.dp, palette.danger.copy(alpha = 0.4f), cardShape)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.foreground,
+                        state.errorMessage,
+                        color = palette.danger,
+                        fontSize = 12.5.sp,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = { onIntent(DownloaderIntent.DismissError) }) {
-                        Text(strings.done, color = palette.danger)
+                        Text("✕", color = palette.danger)
                     }
                 }
             }
-        }
 
-        // Hero URL Fetch Card
-        item(key = "hero_composer") {
-            HeroComposerCard(
-                state = state,
-                strings = strings,
-                palette = palette,
-                isWide = isWide,
-                onIntent = onIntent,
-            )
-        }
-
-        // Inline Format Inspector when a URL has been fetched
-        draft.resolvedMedia?.let { media ->
-            item(key = "inspector") {
-                FormatInspectorCard(
-                    media = media,
-                    state = state,
-                    strings = strings,
-                    palette = palette,
-                    isWide = isWide,
-                    onIntent = onIntent,
-                )
-            }
-        }
-
-        // Queue Header + Search
-        item(key = "queue_header") {
+            // Simple list header + inline chips + Pause/Resume all
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = strings.categoryNames[state.selectedCategory] ?: "All",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = strings.viewTitles[state.selectedView] ?: "",
                     color = palette.foreground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
                 )
-                PillBadge(
-                    text = localizeDigits("${state.visibleJobs.size}", useFa),
-                    bg = palette.elevated,
-                    fg = palette.muted,
-                )
-                Spacer(Modifier.weight(1f))
-                CompactInputBox(
-                    value = state.searchQuery,
-                    onValueChange = { onIntent(DownloaderIntent.UpdateSearch(it)) },
-                    placeholder = strings.searchPlaceholder,
-                    palette = palette,
-                    modifier = Modifier.width(if (isWide) 240.dp else 150.dp),
-                )
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        DownloadCategory.ALL,
+                        DownloadCategory.VIDEO,
+                        DownloadCategory.AUDIO,
+                        DownloadCategory.PLAYLISTS,
+                    ).forEach { cat ->
+                        val active = state.selectedCategory == cat
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.surfaceElevated else Color.Transparent)
+                                .border(1.dp, if (active) palette.accent else palette.border, CircleShape)
+                                .clickable { onIntent(DownloaderIntent.SelectCategory(cat)) }
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                strings.categoryNames[cat] ?: cat.name,
+                                color = if (active) palette.foreground else palette.muted,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                if (isWide && state.jobs.isNotEmpty()) {
+                    TextButton(onClick = { onIntent(DownloaderIntent.ResumeAll) }) {
+                        Text(strings.resumeAll, color = palette.muted, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { onIntent(DownloaderIntent.PauseAll) }) {
+                        Text(strings.pauseAll, color = palette.muted, fontSize = 12.sp)
+                    }
+                }
             }
-        }
 
-        if (state.visibleJobs.isEmpty()) {
-            item(key = "empty") {
-                Column(
+            // Job cards or calm empty state
+            val visible = state.visibleJobs
+            if (visible.isEmpty()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(cardShape)
                         .background(palette.surface)
                         .border(1.dp, palette.border, cardShape)
-                        .padding(vertical = 44.dp, horizontal = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(vertical = 48.dp, horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = strings.emptyTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.foreground,
-                    )
-                    Text(
-                        text = strings.emptySubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.muted,
-                    )
-                }
-            }
-        } else {
-            items(state.visibleJobs, key = { it.id }) { job ->
-                JobCard(
-                    job = job,
-                    strings = strings,
-                    palette = palette,
-                    usePersianDigits = useFa,
-                    onPause = { onIntent(DownloaderIntent.PauseJob(job.id)) },
-                    onResume = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
-                    onRemove = { onIntent(DownloaderIntent.RemoveJob(job.id)) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroComposerCard(
-    state: DownloaderState,
-    strings: AppStrings,
-    palette: DownloaderPalette,
-    isWide: Boolean,
-    onIntent: (DownloaderIntent) -> Unit,
-) {
-    val draft = state.draft
-    val cardShape = RoundedCornerShape(palette.cornerRadiusDp.dp)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(palette.surface)
-            .border(1.dp, palette.border, cardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (isWide) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CompactInputBox(
-                    value = draft.url,
-                    onValueChange = { onIntent(DownloaderIntent.UpdateDraftUrl(it)) },
-                    placeholder = strings.urlLabel,
-                    palette = palette,
-                    modifier = Modifier.weight(1f),
-                    heightDp = 42,
-                )
-                Button(
-                    enabled = !draft.isFetching && draft.url.isNotBlank(),
-                    onClick = { onIntent(DownloaderIntent.FetchUrl) },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent,
-                    ),
-                    modifier = Modifier.height(42.dp),
-                ) {
-                    if (draft.isFetching) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(15.dp),
-                            color = palette.onAccent,
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(strings.fetching)
-                    } else {
-                        Text(strings.fetch)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(strings.emptyTitle, color = palette.foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(strings.emptySubtitle, color = palette.muted, fontSize = 13.sp)
                     }
                 }
-            }
-        } else {
-            CompactInputBox(
-                value = draft.url,
-                onValueChange = { onIntent(DownloaderIntent.UpdateDraftUrl(it)) },
-                placeholder = strings.urlLabel,
-                palette = palette,
-                modifier = Modifier.fillMaxWidth(),
-                heightDp = 42,
-            )
-            Button(
-                enabled = !draft.isFetching && draft.url.isNotBlank(),
-                onClick = { onIntent(DownloaderIntent.FetchUrl) },
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accent,
-                    contentColor = palette.onAccent,
-                ),
-                modifier = Modifier.fillMaxWidth().height(42.dp),
-            ) {
-                if (draft.isFetching) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        color = palette.onAccent,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.fetching)
-                } else {
-                    Text(strings.fetch)
-                }
-            }
-        }
-
-        draft.fetchError?.let { err ->
-            Text(
-                text = err,
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.danger,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FormatInspectorCard(
-    media: ResolvedMedia,
-    state: DownloaderState,
-    strings: AppStrings,
-    palette: DownloaderPalette,
-    isWide: Boolean,
-    onIntent: (DownloaderIntent) -> Unit,
-) {
-    val draft = state.draft
-    val useFa = state.settings.usePersianDigits
-    val cardShape = RoundedCornerShape(palette.cornerRadiusDp.dp)
-    val audioSkipped = draft.selectedVideo?.kind == "progressive" && draft.outputMode == OutputMode.MERGE
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(palette.surface)
-            .border(1.dp, palette.accent.copy(alpha = 0.4f), cardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // Media title & meta
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = media.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.foreground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    media.uploader?.let { PillBadge(it, palette.elevated, palette.muted) }
-                    formatDuration(media.durationSeconds).takeIf { it.isNotBlank() }?.let {
-                        PillBadge(localizeDigits(it, useFa), palette.elevated, palette.muted)
-                    }
-                    if (media.chaptersCount > 0) {
-                        PillBadge(
-                            localizeDigits("${strings.chaptersPrefix}: ${media.chaptersCount}", useFa),
-                            palette.accent.copy(alpha = 0.14f),
-                            palette.accent,
-                        )
-                    }
-                }
-            }
-            TextButton(onClick = { onIntent(DownloaderIntent.UpdateDraftUrl("")) }) {
-                Text("✕", color = palette.muted)
-            }
-        }
-
-        // Compact segmented bars: Filter + Ranking Profile
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SegmentedBar(
-                options = listOf(
-                    VideoFilter.ALL to strings.filterAll,
-                    VideoFilter.WITH_SOUND to strings.filterWithSound,
-                    VideoFilter.VIDEO_ONLY to strings.filterVideoOnly,
-                ),
-                selected = draft.videoFilter,
-                palette = palette,
-                onSelect = { onIntent(DownloaderIntent.UpdateDraftVideoFilter(it)) },
-            )
-            SegmentedBar(
-                options = listOf(
-                    RankingProfile.QUALITY to "AV1/VP9",
-                    RankingProfile.COMPATIBILITY to "H.264/AAC",
-                ),
-                selected = draft.rankingProfile,
-                palette = palette,
-                onSelect = { onIntent(DownloaderIntent.UpdateDraftProfile(it)) },
-            )
-        }
-
-        // Video & Audio pickers (2-column on desktop, stacked on mobile)
-        val showVideo = draft.outputMode == OutputMode.MERGE || draft.outputMode == OutputMode.BOTH
-        if (isWide && showVideo) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                VideoPickerColumn(
-                    videos = draft.filteredVideos,
-                    selectedId = draft.selectedVideoId,
-                    strings = strings,
-                    palette = palette,
-                    useFa = useFa,
-                    onSelect = { onIntent(DownloaderIntent.SelectVideoFormat(it)) },
-                    modifier = Modifier.weight(1f),
-                )
-                AudioPickerColumn(
-                    audios = media.audios,
-                    selectedId = draft.selectedAudioId,
-                    skipped = audioSkipped,
-                    strings = strings,
-                    palette = palette,
-                    useFa = useFa,
-                    onSelect = { onIntent(DownloaderIntent.SelectAudioFormat(it)) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        } else {
-            if (showVideo) {
-                VideoPickerColumn(
-                    videos = draft.filteredVideos,
-                    selectedId = draft.selectedVideoId,
-                    strings = strings,
-                    palette = palette,
-                    useFa = useFa,
-                    onSelect = { onIntent(DownloaderIntent.SelectVideoFormat(it)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            AudioPickerColumn(
-                audios = media.audios,
-                selectedId = draft.selectedAudioId,
-                skipped = audioSkipped,
-                strings = strings,
-                palette = palette,
-                useFa = useFa,
-                onSelect = { onIntent(DownloaderIntent.SelectAudioFormat(it)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        // Output Mode + Subtitles
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SegmentedBar(
-                options = listOf(
-                    OutputMode.MERGE to strings.outputMerge,
-                    OutputMode.BOTH to strings.outputBoth,
-                    OutputMode.AUDIO_COPY to strings.outputAudioCopy,
-                    OutputMode.AUDIO_ONLY to strings.outputMp3,
-                ),
-                selected = draft.outputMode,
-                palette = palette,
-                onSelect = { onIntent(DownloaderIntent.UpdateDraftOutputMode(it)) },
-            )
-
-            if (media.subtitles.isNotEmpty()) {
-                val activeSubs = draft.subLangs.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                val uniqueSubs = media.subtitles.distinctBy { it.lang }.take(12)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    uniqueSubs.forEach { sub ->
-                        SegmentChip(
-                            label = if (sub.isAuto) "${sub.lang} · ${strings.autoTag}" else sub.lang,
-                            selected = sub.lang in activeSubs,
+                    items(visible, key = { it.id }) { job ->
+                        SimpleJobCard(
+                            job = job,
+                            strings = strings,
                             palette = palette,
-                            onClick = { onIntent(DownloaderIntent.ToggleSubtitleLang(sub.lang)) },
-                        )
-                    }
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                InlineToggle(strings.dualSubs, draft.dualSubs, palette) {
-                    onIntent(DownloaderIntent.ToggleDraftDualSubs(it))
-                }
-                InlineToggle(strings.embedSubs, draft.embedSubs, palette) {
-                    onIntent(DownloaderIntent.ToggleDraftEmbedSubs(it))
-                }
-                InlineToggle(strings.embedChapters, draft.embedChapters, palette) {
-                    onIntent(DownloaderIntent.ToggleDraftEmbedChapters(it))
-                }
-                InlineToggle(strings.utf8Bom, draft.subBom, palette) {
-                    onIntent(DownloaderIntent.ToggleDraftSubBom(it))
-                }
-            }
-        }
-
-        HorizontalDivider(color = palette.border)
-
-        // Sticky CTA footer
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                val est = formatBytes(draft.estimatedBytes)
-                Text(
-                    text = localizeDigits("${strings.estSizePrefix}: $est", useFa),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.foreground,
-                )
-                val copyLabel = if (draft.outputMode == OutputMode.AUDIO_ONLY) "MP3 transcode" else "Lossless stream copy"
-                Text(
-                    text = copyLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (draft.outputMode == OutputMode.AUDIO_ONLY) palette.warning else palette.success,
-                )
-            }
-            Button(
-                enabled = draft.url.isNotBlank() && !draft.isFetching,
-                onClick = { onIntent(DownloaderIntent.SubmitDraft) },
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accent,
-                    contentColor = palette.onAccent,
-                ),
-                modifier = Modifier.height(40.dp),
-                contentPadding = PaddingValues(horizontal = 22.dp),
-            ) {
-                Text(strings.queueDownload, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun VideoPickerColumn(
-    videos: List<VideoFormatOption>,
-    selectedId: String?,
-    strings: AppStrings,
-    palette: DownloaderPalette,
-    useFa: Boolean,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(strings.videoStreams, style = MaterialTheme.typography.labelMedium, color = palette.muted)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 220.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            videos.take(10).forEach { v ->
-                val isSel = selectedId == v.formatId
-                val rowShape = RoundedCornerShape(8.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(rowShape)
-                        .background(if (isSel) palette.accent.copy(alpha = 0.14f) else palette.elevated)
-                        .border(1.dp, if (isSel) palette.accent else palette.border, rowShape)
-                        .clickable { onSelect(v.formatId) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = localizeDigits(v.resolution, useFa),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSel) palette.accent else palette.foreground,
-                        )
-                        v.vcodecFamily?.let { PillBadge(it.uppercase(), palette.surface, palette.muted) }
-                        if (v.isHdr) PillBadge(v.dynamicRange ?: "HDR", palette.warning.copy(alpha = 0.2f), palette.warning)
-                        if (v.kind == "progressive") PillBadge(strings.filterWithSound, palette.success.copy(alpha = 0.16f), palette.success)
-                        if (v.hasDrm) PillBadge("DRM", palette.danger.copy(alpha = 0.2f), palette.danger)
-                    }
-                    Text(
-                        text = localizeDigits(formatBytes(v.filesize), useFa),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AudioPickerColumn(
-    audios: List<AudioFormatOption>,
-    selectedId: String?,
-    skipped: Boolean,
-    strings: AppStrings,
-    palette: DownloaderPalette,
-    useFa: Boolean,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(strings.audioStreams, style = MaterialTheme.typography.labelMedium, color = palette.muted)
-        if (skipped) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(palette.elevated)
-                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                    .padding(12.dp),
-            ) {
-                Text(strings.audioEmbeddedHint, style = MaterialTheme.typography.bodySmall, color = palette.muted)
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 220.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                audios.take(8).forEach { a ->
-                    val isSel = selectedId == a.formatId
-                    val rowShape = RoundedCornerShape(8.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(rowShape)
-                            .background(if (isSel) palette.accent.copy(alpha = 0.14f) else palette.elevated)
-                            .border(1.dp, if (isSel) palette.accent else palette.border, rowShape)
-                            .clickable { onSelect(a.formatId) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = localizeDigits("${(a.abrKbps ?: 0.0).toInt()}k", useFa),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isSel) palette.accent else palette.foreground,
-                            )
-                            a.acodecFamily?.let { PillBadge(it.uppercase(), palette.surface, palette.muted) }
-                            a.language?.let { PillBadge(it, palette.surface, palette.muted) }
-                            if (a.isOriginalAudio) PillBadge(strings.originalTag, palette.success.copy(alpha = 0.16f), palette.success)
-                            if (a.isDrc) PillBadge("DRC", palette.warning.copy(alpha = 0.2f), palette.warning)
-                        }
-                        Text(
-                            text = localizeDigits(formatBytes(a.filesize), useFa),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.muted,
+                            useFa = useFa,
+                            onIntent = onIntent,
                         )
                     }
                 }
@@ -1000,113 +662,458 @@ private fun AudioPickerColumn(
 }
 
 @Composable
-private fun JobCard(
+private fun SimpleJobCard(
     job: DownloadJob,
     strings: AppStrings,
     palette: DownloaderPalette,
-    usePersianDigits: Boolean,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onRemove: () -> Unit,
+    useFa: Boolean,
+    onIntent: (DownloaderIntent) -> Unit,
 ) {
     val shape = RoundedCornerShape(palette.cornerRadiusDp.dp)
-    val pct = localizeDigits("${(job.progress * 100).toInt()}%", usePersianDigits)
-    val statusColor = when (job.status) {
+    val accentColor = when (job.status) {
         JobStatus.COMPLETED -> palette.success
-        JobStatus.FAILED, JobStatus.CANCELLED -> palette.danger
-        JobStatus.PAUSED, JobStatus.WAITING_NETWORK -> palette.warning
+        JobStatus.FAILED -> palette.danger
+        JobStatus.MERGING, JobStatus.VERIFYING -> palette.warning
+        JobStatus.PAUSED -> palette.dim
         else -> palette.accent
     }
+    val pct = (job.progress * 100).toInt()
+    val statusText = job.error?.takeIf { job.status == JobStatus.FAILED }
+        ?: (strings.statusNames[job.status] ?: job.status.name)
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface)
             .border(1.dp, palette.border, shape)
             .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // Simple media icon block
+        Box(
+            modifier = Modifier
+                .size(width = 64.dp, height = 46.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(palette.surfaceElevated),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
+            Text(
+                text = when (job.category) {
+                    DownloadCategory.AUDIO -> "♪"
+                    DownloadCategory.PLAYLISTS -> "☰"
+                    DownloadCategory.SUBTITLES -> "CC"
+                    else -> "▶"
+                },
+                color = accentColor,
+                fontSize = 18.sp,
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = job.title.ifBlank { job.url },
+                color = palette.foreground,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (job.status != JobStatus.COMPLETED) {
+                LinearProgressIndicator(
+                    progress = { job.progress },
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(categoryColor(job.category, palette)),
+                        .fillMaxWidth()
+                        .height(palette.progressHeightDp.dp)
+                        .clip(CircleShape),
+                    color = accentColor,
+                    trackColor = palette.track,
                 )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = statusText,
+                    color = if (job.status == JobStatus.FAILED) palette.danger
+                    else if (job.status == JobStatus.COMPLETED) palette.success
+                    else palette.muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (job.status != JobStatus.COMPLETED) {
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = job.title.ifBlank { job.url },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = localizeDigits("$pct%", useFa),
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
+                }
+            }
+        }
+
+        // Single clear primary action
+        when {
+            job.status == JobStatus.PAUSED -> OutlinedButton(
+                onClick = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
+                shape = RoundedCornerShape(9.dp),
+            ) {
+                Text(strings.resume, fontSize = 12.sp)
+            }
+            job.status == JobStatus.FAILED -> OutlinedButton(
+                onClick = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
+                shape = RoundedCornerShape(9.dp),
+            ) {
+                Text(strings.retry, color = palette.warning, fontSize = 12.sp)
+            }
+            job.isActive -> OutlinedButton(
+                onClick = { onIntent(DownloaderIntent.PauseJob(job.id)) },
+                shape = RoundedCornerShape(9.dp),
+            ) {
+                Text(strings.pause, fontSize = 12.sp)
+            }
+            else -> TextButton(onClick = { onIntent(DownloaderIntent.RemoveJob(job.id)) }) {
+                Text(strings.remove, color = palette.muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SingleVideoDialog(
+    state: DownloaderState,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+    onIntent: (DownloaderIntent) -> Unit,
+) {
+    val draft = state.draft
+    val shape = RoundedCornerShape(palette.dialogRadiusDp.dp)
+
+    AlertDialog(
+        onDismissRequest = { onIntent(DownloaderIntent.CloseAddDialog) },
+        containerColor = palette.surface,
+        shape = shape,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    draft.resolvedMedia?.title?.ifBlank { draft.url } ?: draft.url,
+                    color = palette.foreground,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                draft.resolvedMedia?.uploader?.let {
+                    Text(it, color = palette.muted, fontSize = 12.sp)
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (draft.isFetching) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 16.dp),
                     ) {
-                        PillBadge(
-                            text = strings.statusNames[job.status] ?: job.status.name,
-                            bg = statusColor.copy(alpha = 0.14f),
-                            fg = statusColor,
-                        )
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accent)
+                        Text(strings.gettingButton, color = palette.muted, fontSize = 13.sp)
+                    }
+                }
+                draft.fetchError?.let {
+                    Text(it, color = palette.danger, fontSize = 12.5.sp)
+                }
+
+                // 3 big ELI5 choices
+                SimpleQualityPreset.entries.forEach { preset ->
+                    val selected = draft.simplePreset == preset
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) palette.accentSoft else palette.background)
+                            .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(12.dp))
+                            .clickable { onIntent(DownloaderIntent.SelectSimplePreset(preset)) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         Text(
-                            text = pct,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.muted,
+                            when (preset) {
+                                SimpleQualityPreset.FULL_HD -> "🎬"
+                                SimpleQualityPreset.COMPACT_HD -> "📱"
+                                SimpleQualityPreset.AUDIO_MP3 -> "🎧"
+                            },
+                            fontSize = 18.sp,
                         )
-                        job.totalBytes?.let { total ->
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = localizeDigits("${formatBytes(job.downloadedBytes)} / ${formatBytes(total)}", usePersianDigits),
-                                style = MaterialTheme.typography.labelSmall,
+                                strings.presetTitles[preset] ?: preset.name,
+                                color = palette.foreground,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                strings.presetSubtitles[preset] ?: "",
                                 color = palette.muted,
+                                fontSize = 11.5.sp,
                             )
                         }
                     }
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (job.isActive) {
-                    OutlinedButton(
-                        onClick = onPause,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp),
-                    ) { Text(strings.pause, style = MaterialTheme.typography.labelMedium) }
-                } else if (job.status == JobStatus.PAUSED || job.status == JobStatus.FAILED) {
-                    OutlinedButton(
-                        onClick = onResume,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp),
-                    ) { Text(strings.resume, style = MaterialTheme.typography.labelMedium) }
+
+                // Single simple subtitles checkbox
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onIntent(DownloaderIntent.ToggleIncludeSubs(!draft.includeSubs)) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = draft.includeSubs,
+                        onCheckedChange = { onIntent(DownloaderIntent.ToggleIncludeSubs(it)) },
+                    )
+                    Text(strings.includeSubs, color = palette.foreground, fontSize = 13.sp)
                 }
+
+                // Progressive disclosure: More options
                 TextButton(
-                    onClick = onRemove,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp),
-                ) { Text(strings.remove, color = palette.muted, style = MaterialTheme.typography.labelMedium) }
+                    onClick = { onIntent(DownloaderIntent.ToggleMoreOptions(!draft.moreOptionsOpen)) },
+                ) {
+                    Text(
+                        "${if (draft.moreOptionsOpen) "▾" else "▸"} ${strings.moreOptions}",
+                        color = palette.muted,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                if (draft.moreOptionsOpen) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.background)
+                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                VideoFilter.ALL to strings.filterAll,
+                                VideoFilter.WITH_SOUND to strings.filterWithSound,
+                                VideoFilter.VIDEO_ONLY to strings.filterVideoOnly,
+                            ).forEach { (f, lbl) ->
+                                val on = draft.videoFilter == f
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (on) palette.accentSoft else palette.surface)
+                                        .border(1.dp, if (on) palette.accent else palette.border, CircleShape)
+                                        .clickable { onIntent(DownloaderIntent.UpdateDraftVideoFilter(f)) }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(lbl, color = if (on) palette.accent else palette.muted, fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = draft.dualSubs, onCheckedChange = { onIntent(DownloaderIntent.ToggleDraftDualSubs(it)) })
+                            Text(strings.dualSubs, color = palette.foreground, fontSize = 12.5.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = draft.embedSubs, onCheckedChange = { onIntent(DownloaderIntent.ToggleDraftEmbedSubs(it)) })
+                            Text(strings.embedSubs, color = palette.foreground, fontSize = 12.5.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = draft.embedChapters, onCheckedChange = { onIntent(DownloaderIntent.ToggleDraftEmbedChapters(it)) })
+                            Text(strings.embedChapters, color = palette.foreground, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(DownloaderIntent.CloseAddDialog) }) {
+                Text(strings.cancel, color = palette.muted)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onIntent(DownloaderIntent.SubmitDraft) },
+                enabled = draft.url.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+            ) {
+                Text(strings.downloadButton, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
+}
+
+@Composable
+private fun PlaylistBatchDialog(
+    state: DownloaderState,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+    onIntent: (DownloaderIntent) -> Unit,
+) {
+    val pl = state.playlistDraft
+    val selectedItem = pl.items.firstOrNull { it.index == pl.selectedItemIndex }
+
+    AlertDialog(
+        onDismissRequest = { onIntent(DownloaderIntent.ClosePlaylistDialog) },
+        containerColor = palette.surface,
+        shape = RoundedCornerShape(palette.dialogRadiusDp.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(strings.playlistTitle, color = palette.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.playlistSoft)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        "${pl.selectedCount} / ${pl.items.size} ${strings.selectedSuffix}",
+                        color = palette.playlist,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (pl.isLoading) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.playlist)
+                        Text(strings.gettingButton, color = palette.muted, fontSize = 13.sp)
+                    }
+                }
+                pl.error?.let { Text(it, color = palette.danger, fontSize = 12.5.sp) }
+
+                // Simple batch controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(checked = pl.skipArchived, onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistSkipArchived) })
+                    Text(strings.skipSaved, color = palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                }
+
+                // Detail view when user clicks a video in the playlist
+                if (selectedItem != null) {
+                    PlaylistItemDetailPanel(
+                        item = selectedItem,
+                        total = pl.items.size,
+                        strings = strings,
+                        palette = palette,
+                        onIntent = onIntent,
+                    )
+                } else {
+                    pl.items.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.background)
+                                .border(1.dp, if (item.isCustomOverride) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                .clickable { onIntent(DownloaderIntent.SelectPlaylistItemDetail(item.index)) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Checkbox(
+                                checked = item.checked,
+                                onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistItemChecked(item.index)) },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title.ifBlank { item.url }, color = palette.foreground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    strings.presetTitles[item.preset] ?: item.preset.name,
+                                    color = if (item.isCustomOverride) palette.accent else palette.muted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Text(strings.customize, color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(DownloaderIntent.ClosePlaylistDialog) }) {
+                Text(strings.cancel, color = palette.muted)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onIntent(DownloaderIntent.SubmitPlaylist) },
+                enabled = pl.selectedCount > 0,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+            ) {
+                Text("${strings.downloadButton} (${pl.selectedCount})", fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
+}
+
+@Composable
+private fun PlaylistItemDetailPanel(
+    item: PlaylistItemDraft,
+    total: Int,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+    onIntent: (DownloaderIntent) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.background)
+            .border(1.dp, palette.accent, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text("${strings.playlistItemDetail} (${item.index + 1} / $total)", color = palette.foreground, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { onIntent(DownloaderIntent.SelectPlaylistItemDetail(null)) }) {
+                Text(strings.done, color = palette.accent, fontSize = 12.sp)
             }
         }
-        LinearProgressIndicator(
-            progress = { job.progress },
-            color = statusColor,
-            trackColor = palette.elevated,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(99.dp)),
-        )
-        job.error?.let { err ->
-            Text(text = err, style = MaterialTheme.typography.bodySmall, color = palette.danger, maxLines = 2)
+        Text(item.title.ifBlank { item.url }, color = palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        SimpleQualityPreset.entries.forEach { preset ->
+            val on = item.preset == preset
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (on) palette.accentSoft else palette.surface)
+                    .border(1.dp, if (on) palette.accent else palette.border, RoundedCornerShape(9.dp))
+                    .clickable { onIntent(DownloaderIntent.SetPlaylistItemPreset(item.index, preset)) }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(strings.presetTitles[preset] ?: preset.name, color = palette.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { onIntent(DownloaderIntent.TogglePlaylistItemSubs(item.index)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = item.includeSubs, onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistItemSubs(item.index)) })
+            Text(strings.includeSubs, color = palette.foreground, fontSize = 12.5.sp)
         }
     }
 }
@@ -1118,233 +1125,87 @@ private fun SettingsDialog(
     palette: DownloaderPalette,
     onIntent: (DownloaderIntent) -> Unit,
 ) {
-    val s = state.settings
+    val settings = state.settings
     AlertDialog(
         onDismissRequest = { onIntent(DownloaderIntent.OpenSettings(false)) },
         containerColor = palette.surface,
-        title = { Text(strings.settings, color = palette.foreground) },
+        shape = RoundedCornerShape(palette.dialogRadiusDp.dp),
+        title = {
+            Text(strings.settings, color = palette.foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(strings.languageLabel, style = MaterialTheme.typography.labelMedium, color = palette.muted)
-                SegmentedBar(
-                    options = listOf(
-                        AppLanguage.SYSTEM to "System",
-                        AppLanguage.EN to "English",
-                        AppLanguage.FA to "فارسی",
-                    ),
-                    selected = s.language,
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(strings.appearanceSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                SegmentedRow(
+                    options = ThemePreset.entries.map { it to (strings.themeNames[it] ?: it.name) },
+                    selected = settings.themePreset,
                     palette = palette,
-                    onSelect = { onIntent(DownloaderIntent.SetLanguage(it)) },
+                    onSelect = { onIntent(DownloaderIntent.SetThemePreset(it)) },
                 )
-                InlineToggle(strings.persianDigits, s.usePersianDigits, palette) {
-                    onIntent(DownloaderIntent.SetPersianDigits(it))
-                }
-                OutlinedTextField(
-                    value = s.speedLimitKbps.toString(),
-                    onValueChange = { raw ->
-                        onIntent(DownloaderIntent.SetSpeedLimitKbps(raw.filter { it.isDigit() }.toIntOrNull() ?: 0))
+                SegmentedRow(
+                    options = ThemeMode.entries.map { it to (strings.modeNames[it] ?: it.name) },
+                    selected = settings.themeMode,
+                    palette = palette,
+                    onSelect = { onIntent(DownloaderIntent.SetThemeMode(it)) },
+                )
+                SegmentedRow(
+                    options = listOf(AppLanguage.EN to "English", AppLanguage.FA to "فارسی"),
+                    selected = if (strings.isRtl) AppLanguage.FA else AppLanguage.EN,
+                    palette = palette,
+                    onSelect = { lang ->
+                        onIntent(DownloaderIntent.SetLanguage(lang))
+                        onIntent(DownloaderIntent.SetPersianDigits(lang == AppLanguage.FA))
                     },
+                )
+
+                HorizontalDivider(color = palette.border)
+                Text(strings.speedSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = settings.speedLimitKbps.toString(),
+                    onValueChange = { onIntent(DownloaderIntent.SetSpeedLimitKbps(it.toIntOrNull() ?: 0)) },
                     label = { Text(strings.speedLimitLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(strings.autoRetryLabel, color = palette.foreground, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = settings.autoRetry, onCheckedChange = { onIntent(DownloaderIntent.ToggleAutoRetry(it)) })
+                }
+
+                HorizontalDivider(color = palette.border)
+                Text(strings.whenDoneSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                SegmentedRow(
+                    options = listOf(PostAction.NOTIFY, PostAction.NONE, PostAction.SUSPEND, PostAction.SHUTDOWN).map {
+                        it to (strings.postActionNames[it] ?: it.name)
+                    },
+                    selected = settings.postAction,
+                    palette = palette,
+                    onSelect = { onIntent(DownloaderIntent.SetPostAction(it)) },
+                )
+
                 OutlinedTextField(
-                    value = s.proxyUrl,
+                    value = settings.proxyUrl,
                     onValueChange = { onIntent(DownloaderIntent.SetProxyUrl(it)) },
                     label = { Text(strings.proxyLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(strings.postActionLabel, style = MaterialTheme.typography.labelMedium, color = palette.muted)
-                SegmentedBar(
-                    options = PostAction.entries.map { it to (strings.postActionNames[it] ?: it.wireName) },
-                    selected = s.postAction,
-                    palette = palette,
-                    onSelect = { onIntent(DownloaderIntent.SetPostAction(it)) },
-                )
             }
         },
         confirmButton = {
-            Button(onClick = { onIntent(DownloaderIntent.OpenSettings(false)) }) { Text(strings.done) }
+            Button(
+                onClick = { onIntent(DownloaderIntent.OpenSettings(false)) },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+            ) {
+                Text(strings.done, fontWeight = FontWeight.SemiBold)
+            }
         },
     )
-}
-
-@Composable
-private fun <T> SegmentedBar(
-    options: List<Pair<T, String>>,
-    selected: T,
-    palette: DownloaderPalette,
-    onSelect: (T) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(palette.elevated)
-            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-            .horizontalScroll(rememberScrollState())
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        options.forEach { (value, label) ->
-            val isSel = value == selected
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (isSel) palette.accent else Color.Transparent)
-                    .clickable { onSelect(value) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isSel) palette.onAccent else palette.muted,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SegmentChip(
-    label: String,
-    selected: Boolean,
-    palette: DownloaderPalette,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(99.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(if (selected) palette.accent else palette.elevated)
-            .border(1.dp, if (selected) palette.accent else palette.border, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) palette.onAccent else palette.foreground,
-        )
-    }
-}
-
-@Composable
-private fun PillBadge(text: String, bg: Color, fg: Color) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(bg)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
-    }
-}
-
-@Composable
-private fun StatusDot(color: Color, label: String, palette: DownloaderPalette) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(color))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = palette.muted)
-    }
-}
-
-@Composable
-private fun InlineToggle(
-    label: String,
-    checked: Boolean,
-    palette: DownloaderPalette,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.clickable { onCheckedChange(!checked) },
-    ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = palette.foreground)
-    }
-}
-
-@Composable
-private fun CompactInputBox(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    palette: DownloaderPalette,
-    modifier: Modifier = Modifier,
-    heightDp: Int = 36,
-) {
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        modifier = modifier
-            .height(heightDp.dp)
-            .clip(shape)
-            .background(palette.elevated)
-            .border(1.dp, palette.border, shape)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            cursorBrush = SolidColor(palette.accent),
-            textStyle = TextStyle(
-                color = palette.foreground,
-                fontSize = 13.5.sp,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-private fun categoryColor(category: DownloadCategory, palette: DownloaderPalette): Color = when (category) {
-    DownloadCategory.VIDEO -> palette.accent
-    DownloadCategory.AUDIO -> palette.success
-    DownloadCategory.SUBTITLES -> palette.warning
-    DownloadCategory.ARCHIVES -> Color(0xFF8B5CF6)
-    DownloadCategory.DOCUMENTS -> Color(0xFF06B6D4)
-    DownloadCategory.PROGRAMS -> Color(0xFFEC4899)
-    else -> palette.muted
-}
-
-private fun formatBytes(bytes: Long?): String {
-    if (bytes == null || bytes <= 0L) return "?"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    val gb = mb / 1024.0
-    return when {
-        gb >= 1.0 -> "${((gb * 10).toInt() / 10.0)} GiB"
-        mb >= 1.0 -> "${((mb * 10).toInt() / 10.0)} MiB"
-        else -> "${kb.toInt()} KiB"
-    }
-}
-
-private fun formatDuration(seconds: Int?): String {
-    if (seconds == null || seconds <= 0) return ""
-    val h = seconds / 3600
-    val m = (seconds % 3600) / 60
-    val s = seconds % 60
-    val ms = m.toString().padStart(2, '0')
-    val ss = s.toString().padStart(2, '0')
-    return if (h > 0) "$h:$ms:$ss" else "$m:$ss"
 }
