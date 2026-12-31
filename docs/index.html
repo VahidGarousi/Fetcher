@@ -4,164 +4,345 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Fetchly — Download for Windows, Linux, macOS, Android &amp; CLI</title>
-  <meta name="description" content="Calm, fast, open-source YouTube, Instagram, TikTok &amp; media downloader with smart format picking, playlist batching, crash-safe in-app updates, and standalone Android support." />
+  <meta name="description" content="Open-source downloader for YouTube, Instagram (Reels, posts, photos, carousels &amp; stories), TikTok, X, Reddit &amp; more. Standalone Android APK, crash-safe in-app updates, and smart format selection." />
   <style>
     :root {
-      --bg: #0c0f16;
-      --surface: #141923;
-      --elevated: #1c2331;
+      --bg: #0b0e15;
+      --surface: #131823;
+      --elevated: #1b2230;
       --fg: #f1f5f9;
       --muted: #94a3b8;
-      --border: #262f42;
+      --border: #252f42;
       --accent: #6366f1;
+      --accent-hover: #7577f5;
       --accent-soft: rgba(99, 102, 241, 0.16);
       --success: #10b981;
+      --success-soft: rgba(16, 185, 129, 0.14);
       --radius: 14px;
     }
     html[data-theme="light"] {
       --bg: #f4f6fa;
       --surface: #ffffff;
-      --elevated: #f1f5f9;
+      --elevated: #eef2f7;
       --fg: #0f172a;
       --muted: #475569;
-      --border: #e2e8f0;
+      --border: #dbe2ee;
       --accent: #4f46e5;
+      --accent-hover: #4338ca;
       --accent-soft: #eef2ff;
       --success: #059669;
+      --success-soft: rgba(5, 150, 105, 0.12);
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
       background: var(--bg);
       color: var(--fg);
-      line-height: 1.55;
+      line-height: 1.6;
     }
-    .wrap { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
-    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 48px; }
-    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 28px 20px 72px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap; margin-bottom: 52px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; font-weight: 800; font-size: 20px; text-decoration: none; color: var(--fg); }
     .logo {
       width: 38px; height: 38px; border-radius: 11px;
       background: var(--accent); color: #fff;
       display: grid; place-items: center; font-size: 20px;
     }
-    .nav-actions { display: flex; gap: 10px; align-items: center; }
+    nav { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+    nav a:hover { color: var(--fg); }
+    .nav-actions { display: flex; gap: 8px; align-items: center; }
     .btn {
-      display: inline-flex; align-items: center; gap: 8px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 14px;
       text-decoration: none; border: 1px solid var(--border);
       background: var(--surface); color: var(--fg); cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
     }
+    .btn:hover { border-color: var(--accent); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .hero { text-align: center; margin-bottom: 44px; }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .btn.sm { padding: 7px 12px; font-size: 12.5px; border-radius: 8px; }
+    .hero { text-align: center; margin-bottom: 52px; }
     .pill {
       display: inline-block; padding: 4px 12px; border-radius: 999px;
       background: var(--accent-soft); color: var(--accent);
-      font-size: 12px; font-weight: 700; margin-bottom: 14px;
+      font-size: 12px; font-weight: 700; margin-bottom: 16px;
     }
-    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.12; margin: 0 0 14px; letter-spacing: -0.03em; }
-    .lead { color: var(--muted); font-size: 17px; max-width: 640px; margin: 0 auto 26px; }
+    .platforms-row {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      margin: 0 auto 26px; max-width: 680px;
+    }
+    .plat-chip {
+      font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    }
+    h1 { font-size: clamp(32px, 5vw, 50px); line-height: 1.1; margin: 0 0 14px; letter-spacing: -0.03em; }
+    .lead { color: var(--muted); font-size: 17px; max-width: 660px; margin: 0 auto 22px; }
     .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 36px; }
+    h2 { margin: 56px 0 8px; font-size: 26px; letter-spacing: -0.02em; }
+    .section-lead { color: var(--muted); margin: 0 0 22px; font-size: 15px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
     .card {
       background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--radius); padding: 20px;
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .card h3 { margin: 0 0 6px; font-size: 16px; display: flex; align-items: center; justify-content: space-between; }
-    .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--elevated); color: var(--muted); font-weight: 600; }
-    .card p { color: var(--muted); font-size: 13.5px; margin: 6px 0 12px; }
+    .card h3 { margin: 0; font-size: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tag { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: var(--elevated); color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .tag.green { background: var(--success-soft); color: var(--success); }
+    .card p { color: var(--muted); font-size: 13.5px; margin: 0; }
+    .card .dl-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
     pre {
-      margin: 0; padding: 11px 12px; border-radius: 10px;
+      margin: 0; padding: 10px 12px; border-radius: 10px;
       background: var(--bg); border: 1px solid var(--border);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px; overflow-x: auto; color: var(--fg);
+      font-size: 11.5px; overflow-x: auto; color: var(--fg); line-height: 1.5;
     }
-    h2 { margin: 44px 0 12px; font-size: 22px; }
-    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-    .feat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; font-size: 13.5px; color: var(--muted); }
-    .feat strong { display: block; color: var(--fg); margin-bottom: 4px; }
-    footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .feat {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 18px; font-size: 13.5px; color: var(--muted);
+    }
+    .feat strong { display: block; color: var(--fg); margin-bottom: 5px; font-size: 14.5px; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .step {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px;
+    }
+    .step-num {
+      display: inline-grid; place-items: center;
+      width: 26px; height: 26px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+      font-weight: 800; font-size: 12.5px; margin-bottom: 10px;
+    }
+    .step h3 { margin: 0 0 6px; font-size: 15px; }
+    .step p { margin: 0; color: var(--muted); font-size: 13.5px; }
+    .faq { display: flex; flex-direction: column; gap: 10px; }
+    details {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 18px;
+    }
+    summary {
+      cursor: pointer; font-weight: 600; font-size: 14.5px;
+      list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--accent); font-size: 18px; font-weight: 700; }
+    details[open] summary::after { content: "−"; }
+    details p { margin: 10px 0 0; color: var(--muted); font-size: 13.5px; }
+    details code {
+      background: var(--bg); padding: 1px 6px; border-radius: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--fg);
+    }
+    footer {
+      margin-top: 64px; padding-top: 22px; border-top: 1px solid var(--border);
+      color: var(--muted); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
     footer a { color: var(--accent); text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <div class="brand"><div class="logo">↓</div>Fetchly</div>
+      <a class="brand" href="#"><div class="logo">↓</div>Fetchly</a>
+      <nav>
+        <a href="#downloads">Downloads</a>
+        <a href="#features">Features</a>
+        <a href="#how-to-use">How to Use</a>
+        <a href="#faq">FAQ</a>
+      </nav>
       <div class="nav-actions">
-        <button class="btn" id="themeBtn" onclick="toggleTheme()">☀ Light</button>
-        <a class="btn" href="https://github.com/VahidGarousi/Fetchly">GitHub</a>
+        <button class="btn sm" id="themeBtn" onclick="toggleTheme()">☀ Light</button>
+        <a class="btn sm" href="https://github.com/VahidGarousi/Fetchly">GitHub</a>
       </div>
     </header>
 
     <section class="hero">
-      <div class="pill">Open Source · MIT License · v1.3.0</div>
-      <h1>Save YouTube, Instagram &amp; videos<br/>without the hassle.</h1>
+      <div class="pill">Open Source · MIT License · v1.3.1</div>
+      <h1>Save videos, Reels &amp; photos<br/>without the hassle.</h1>
       <p class="lead">
-        Smart format &amp; codec picking, Reels/photos/carousels, crash-safe in-app GitHub updates, standalone Android APK, and privacy-first bug reporting — across Windows, Linux, macOS, Android, and CLI.
+        A calm, fast, privacy-first downloader for desktop, standalone Android, and CLI — with smart format picking, crash-safe in-app updates, and zero tracking.
       </p>
+      <div class="platforms-row">
+        <span class="plat-chip">YouTube</span>
+        <span class="plat-chip">Instagram Reels &amp; Posts</span>
+        <span class="plat-chip">Photos &amp; Carousels</span>
+        <span class="plat-chip">TikTok</span>
+        <span class="plat-chip">X / Twitter</span>
+        <span class="plat-chip">Reddit</span>
+        <span class="plat-chip">Pinterest</span>
+        <span class="plat-chip">Twitch</span>
+        <span class="plat-chip">SoundCloud</span>
+      </div>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/VahidGarousi/Fetchly/releases/latest">↓ Download Latest Release</a>
+        <a class="btn primary" href="#downloads">↓ Download v1.3.1</a>
+        <a class="btn" href="https://github.com/VahidGarousi/Fetchly/releases/latest">All Releases</a>
         <a class="btn" href="https://github.com/VahidGarousi/Fetchly/issues/new/choose">Report a Bug</a>
       </div>
     </section>
 
-    <section class="grid">
-      <div class="card">
-        <h3>Windows <span class="tag">.exe / .msi / .zip</span></h3>
-        <p>Download <code>Fetchly-1.3.0.exe</code> (or <code>.msi</code> / portable <code>.zip</code>), install Python/uv/ffmpeg, and run:</p>
-        <pre>winget install Gyan.FFmpeg
+    <section id="downloads">
+      <h2>Downloads</h2>
+      <p class="section-lead">Pick the installer for your device. Every desktop release includes SHA-256 verification for in-app updates.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Windows <span class="tag">.exe / .msi / .zip</span></h3>
+          <p>Install Python 3.11+, <code>uv</code>, and <code>ffmpeg</code> once so Fetchly can launch the local engine automatically:</p>
+          <pre>winget install Gyan.FFmpeg
 uv tool install git+https://github.com/VahidGarousi/Fetchly.git</pre>
-      </div>
-      <div class="card">
-        <h3>Ubuntu / Pop!_OS <span class="tag">.deb</span></h3>
-        <p>Download <code>fetchly_*.deb</code> from the latest GitHub Release and install:</p>
-        <pre>sudo dpkg -i fetchly_*.deb</pre>
-      </div>
-      <div class="card">
-        <h3>Omarchy / Arch Linux <span class="tag">portable</span></h3>
-        <p>Extract <code>Fetchly-linux-x86_64.tar.gz</code> and run directly:</p>
-        <pre>tar -xzf Fetchly-linux-x86_64.tar.gz
+          <div class="dl-row">
+            <a class="btn primary sm" href="https://github.com/VahidGarousi/Fetchly/releases/download/v1.3.1/Fetchly-1.3.1.exe">↓ Fetchly-1.3.1.exe</a>
+            <a class="btn sm" href="https://github.com/VahidGarousi/Fetchly/releases/download/v1.3.1/Fetchly-1.3.1.msi">.msi</a>
+            <a class="btn sm" href="https://github.com/VahidGarousi/Fetchly/releases/download/v1.3.1/Fetchly-windows-x86_64.zip">.zip</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Android <span class="tag green">standalone · no PC</span></h3>
+          <p>Embeds Python, <code>yt-dlp</code>, and <code>ffmpeg</code> right inside the APK (<code>arm64-v8a</code> / <code>armeabi-v7a</code>). Saves directly to <code>Downloads/Fetchly/</code>.</p>
+          <div class="dl-row">
+            <a class="btn primary sm" href="https://github.com/VahidGarousi/Fetchly/releases/download/v1.3.1/androidApp-debug.apk">↓ androidApp-debug.apk</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Ubuntu / Pop!_OS <span class="tag">.deb</span></h3>
+          <p>Debian package for Ubuntu, Pop!_OS, Linux Mint, and Debian:</p>
+          <pre>sudo dpkg -i fetchly_1.3.1_amd64.deb</pre>
+          <div class="dl-row">
+            <a class="btn primary sm" href="https://github.com/VahidGarousi/Fetchly/releases/download/v1.3.1/fetchly_1.3.1_amd64.deb">↓ fetchly_1.3.1_amd64.deb</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Omarchy / Arch Linux <span class="tag">portable</span></h3>
+          <p>Extract and run directly (or add a <code>.desktop</code> entry to <code>~/.local/share/applications/</code>):</p>
+          <pre>tar -xzf Fetchly-linux-x86_64.tar.gz
 ./Fetchly/bin/Fetchly</pre>
-      </div>
-      <div class="card">
-        <h3>macOS <span class="tag">.dmg</span></h3>
-        <p>Open <code>Fetchly-*.dmg</code> and drag Fetchly into Applications.</p>
-        <pre>open Fetchly-1.3.0.dmg</pre>
-      </div>
-      <div class="card">
-        <h3>Android <span class="tag">standalone .apk</span></h3>
-        <p>Runs completely on-device with embedded Python, <code>yt-dlp</code> &amp; <code>ffmpeg</code> — no PC required:</p>
-        <pre>Install androidApp-debug.apk → saves to Downloads/Fetchly/</pre>
-      </div>
-      <div class="card">
-        <h3>Interactive CLI <span class="tag">gum</span></h3>
-        <p>Omarchy-style arrow-key menus in your terminal:</p>
-        <pre>uv tool install git+https://github.com/VahidGarousi/Fetchly.git
+          <div class="dl-row">
+            <a class="btn primary sm" href="https://github.com/VahidGarousi/Fetchly/releases/download/v1.3.1/Fetchly-linux-x86_64.tar.gz">↓ Fetchly-linux-x86_64.tar.gz</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>macOS <span class="tag">.dmg</span></h3>
+          <p>Open the disk image and drag <strong>Fetchly</strong> into <strong>Applications</strong>:</p>
+          <pre>open Fetchly-1.3.1.dmg</pre>
+          <div class="dl-row">
+            <a class="btn primary sm" href="https://github.com/VahidGarousi/Fetchly/releases/download/v1.3.1/Fetchly-1.3.1.dmg">↓ Fetchly-1.3.1.dmg</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Terminal CLI <span class="tag">fetchly / ytdl</span></h3>
+          <p>Interactive arrow-key menus (<code>gum</code>) plus JSON flags for scripts &amp; AI agents:</p>
+          <pre>uv tool install git+https://github.com/VahidGarousi/Fetchly.git
 fetchly</pre>
-      </div>
-      <div class="card">
-        <h3>AI Agents &amp; Scripts <span class="tag">JSON / RPC</span></h3>
-        <p>Structured output and NDJSON daemon socket for automation:</p>
-        <pre>fetchly doctor --json
-fetchly download "URL" --quality 1080p --json</pre>
+        </div>
       </div>
     </section>
 
-    <h2>Built for everyday users</h2>
-    <div class="features">
-      <div class="feat"><strong>Plays everywhere</strong>Defaults to H.264 + AAC MP4 so videos don't show black screens.</div>
-      <div class="feat"><strong>Smart Playlists</strong>Thumbnails, durations, auto-skip saved videos, and per-video Customize.</div>
-      <div class="feat"><strong>In-App GitHub Updates</strong>Updates Fetchly &amp; yt-dlp with SHA-256 verification and proxy toggle.</div>
-      <div class="feat"><strong>Privacy-First Reports</strong>Auto-redacts paths/tokens and previews everything before opening GitHub.</div>
-    </div>
+    <section id="features">
+      <h2>Features</h2>
+      <p class="section-lead">Everything you need for everyday downloads without bloat, ads, or silent telemetry.</p>
+      <div class="features">
+        <div class="feat"><strong>Multi-Platform Support</strong>YouTube, Instagram (Reels, video posts, photos, carousels &amp; Stories), TikTok, X, Reddit, Pinterest, Twitch, SoundCloud, and generic links.</div>
+        <div class="feat"><strong>Plays Everywhere by Default</strong>Defaults to universal <code>H.264 + AAC → MP4</code> so videos open cleanly across Windows, macOS, Android, and Omaview. AV1/VP9/4K stay one toggle away.</div>
+        <div class="feat"><strong>Smart Format &amp; Subtitle Picker</strong>Choose exact resolution, codec, FPS, HDR, audio track, file size estimate, subtitles (EN, FA, dual SRT), UTF-8 BOM, and chapters.</div>
+        <div class="feat"><strong>Crash-Safe In-App Updates</strong>Downloads updates right inside Fetchly with live progress, speed, SHA-256 verification, atomic folder swap, and automatic rollback on power loss.</div>
+        <div class="feat"><strong>Standalone Android App</strong>No PC, no Termux, no IP setup. Embeds Python, <code>yt-dlp</code>, and <code>ffmpeg</code> natively and saves directly into your phone's Downloads folder.</div>
+        <div class="feat"><strong>Playlist Batch Manager</strong>Shows thumbnails and durations, auto-skips already saved videos, supports batch presets (1080p / 720p / MP3), and per-video customization.</div>
+        <div class="feat"><strong>Dark / Light &amp; EN / فارسی</strong>Native RTL Persian layout, optional Persian digits, persistent preferences, and proxy / speed-limit controls.</div>
+        <div class="feat"><strong>Privacy-First Bug Reports</strong>Auto-redacts home paths, tokens, and proxy credentials and previews the exact payload before opening a GitHub Issue.</div>
+      </div>
+    </section>
+
+    <section id="how-to-use">
+      <h2>How to Use</h2>
+      <p class="section-lead">Three steps from link to saved file.</p>
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">1</div>
+          <h3>Paste any link</h3>
+          <p>Copy a public YouTube, Instagram Reel/Post, TikTok, X, Reddit, or playlist link, click <strong>Paste</strong>, then click <strong>Get</strong> (or press Enter).</p>
+        </div>
+        <div class="step">
+          <div class="step-num">2</div>
+          <h3>Pick quality or slides</h3>
+          <p>Keep the recommended <code>1080p MP4</code> preset, switch to <code>MP3</code> audio, pick exact streams &amp; subtitles, or save all Instagram carousel images at once.</p>
+        </div>
+        <div class="step">
+          <div class="step-num">3</div>
+          <h3>Play or open folder</h3>
+          <p>Track live speed and progress, pause/resume anytime, and click <strong>Play</strong> or <strong>Folder</strong> directly on any finished card.</p>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top: 16px;">
+        <div class="card">
+          <h3>Instagram Photos &amp; Carousels <span class="tag">optional</span></h3>
+          <p>Reels and video posts work out of the box with <code>yt-dlp</code>. For single-photo and mixed-carousel posts, install optional <code>gallery-dl</code> in <strong>Updates → Playback &amp; Codecs</strong> (or via terminal):</p>
+          <pre>uv tool install gallery-dl
+# or on Arch/Omarchy:
+sudo pacman -S gallery-dl</pre>
+        </div>
+        <div class="card">
+          <h3>AI Agents &amp; Automation <span class="tag">JSON / RPC</span></h3>
+          <p>Deterministic CLI flags and local NDJSON daemon RPC:</p>
+          <pre>fetchly doctor --json
+fetchly download "URL" --quality 1080p --profile compatibility --json</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>Common Questions</h2>
+      <p class="section-lead">Quick answers to the most frequent setup and troubleshooting questions.</p>
+      <div class="faq">
+        <details open>
+          <summary>Do I need a PC for the Android app?</summary>
+          <p>No. Starting with <strong>v1.2.0</strong>, Fetchly Android is completely standalone — Python, <code>yt-dlp</code>, and <code>ffmpeg</code> are bundled inside the APK. Just install <code>androidApp-debug.apk</code>, paste a link, and downloads save directly to <code>Downloads/Fetchly/</code>.</p>
+        </details>
+        <details>
+          <summary>Can Fetchly download Instagram Stories, Reels, photos, and carousels?</summary>
+          <p>Public <strong>Reels</strong> and <strong>video posts</strong> work directly with <code>yt-dlp</code>. For <strong>single photos</strong> and <strong>mixed image/video carousels</strong>, install optional <code>gallery-dl</code> (from <strong>Updates → Playback &amp; Codecs</strong> or <code>uv tool install gallery-dl</code>). <strong>Instagram Stories &amp; Highlights</strong> are almost always login-gated by Instagram — add browser cookies in <strong>Cookies</strong> if you need them.</p>
+        </details>
+        <details>
+          <summary>Why does YouTube say "Sign in to confirm you're not a bot"?</summary>
+          <p>Click <strong>Cookies</strong> inside Fetchly and pick your signed-in browser (Chrome, Firefox, Brave, etc.). On Linux Chromium browsers, Fetchly automatically attaches <code>+gnomekeyring</code> and prompts once to install <code>python-secretstorage</code>.</p>
+        </details>
+        <details>
+          <summary>How does the in-app updater avoid breaking my app?</summary>
+          <p>Fetchly downloads into a resumable <code>.part</code> file, verifies the exact byte size and SHA-256 digest from GitHub Releases before touching your installation, swaps folders atomically while keeping a backup, and stores an update journal so an unexpected shutdown or power loss automatically rolls back on next launch.</p>
+        </details>
+        <details>
+          <summary>My friend installed Windows v1.1.0 and multiple windows kept opening — is that fixed?</summary>
+          <p>Yes! That was fixed in <strong>v1.1.1+</strong> (including <strong>v1.3.1</strong>). If an old <code>v1.1.0</code> copy is still running, close <code>Fetchly.exe</code> in Task Manager, uninstall it, and install <code>Fetchly-1.3.1.exe</code>.</p>
+        </details>
+        <details>
+          <summary>Why do older downloaded videos show a black screen in Omaview?</summary>
+          <p>Older versions defaulted to AV1. Fetchly now defaults to <code>H.264 + AAC → MP4</code> which plays everywhere. For older AV1 files, open them with <code>mpv</code> (installable from <strong>Updates → Playback &amp; Codecs</strong>).</p>
+        </details>
+        <details>
+          <summary>Does Fetchly collect telemetry or send data silently?</summary>
+          <p>Never. There is no analytics or background telemetry. The built-in Issue Reporter redacts usernames, paths, and tokens, shows you the exact text, and only opens GitHub when you explicitly click <strong>Open GitHub Issue</strong>.</p>
+        </details>
+      </div>
+    </section>
 
     <footer>
-      <span>Fetchly · Open source under MIT</span>
+      <span>Fetchly · Open source under the MIT License</span>
       <span>
         <a href="https://github.com/VahidGarousi/Fetchly/releases">Releases</a> ·
         <a href="https://github.com/VahidGarousi/Fetchly/blob/main/CHANGELOG.md">Changelog</a> ·
-        <a href="https://github.com/VahidGarousi/Fetchly/issues">Issues</a>
+        <a href="https://github.com/VahidGarousi/Fetchly/issues">Issues</a> ·
+        <a href="https://github.com/VahidGarousi/Fetchly">Source Code</a>
       </span>
     </footer>
   </div>

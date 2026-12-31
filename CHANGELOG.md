@@ -5,6 +5,16 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-31
+
+### Added
+- **Updated GitHub Pages site (`docs/index.html`):** Direct download buttons for Windows, standalone Android, Ubuntu/Pop!_OS, Omarchy/Arch, macOS, and CLI, plus full **Features**, **How to Use**, and collapsible **Common Questions (FAQ)** sections.
+
+### Fixed
+- Allowlisted `gallery-dl` in `install_media_component` and added live spinner, `Installing…` badge, `LinearProgressIndicator`, and inline error/receipt text to codec install cards (`e46654b`).
+- Hid the redundant **`↓ Update now`** button in **Updates & Engine** when everything is already up to date (`57c4f41`).
+- Enlarged clickable hit areas, font sizes, rounded borders, and Dark/Light contrast on all 6 text inputs (`43ee0db`).
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

@@ -568,7 +568,7 @@ data class AppUpdateProgress(
 }
 
 data class UpdateStatus(
-    val appVersion: String = "1.3.0",
+    val appVersion: String = "1.3.1",
     val appLatest: String? = null,
     val appUpdateAvailable: Boolean = false,
     val appReleaseUrl: String = "https://github.com/VahidGarousi/Fetchly/releases",
