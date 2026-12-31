@@ -303,13 +303,25 @@ private fun Sidebar(
             )
         }
 
-        // Settings button
+        // Downloads folder + Settings buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .clickable { PlatformActions.openDownloadsFolder() }
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("▣", color = palette.muted, fontSize = 13.sp)
+            Text(strings.downloadsFolder, color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .clickable { onIntent(DownloaderIntent.OpenSettings(true)) }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -540,6 +552,26 @@ private fun MainWorkspace(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    if (state.draft.url.isBlank()) {
+                        TextButton(onClick = {
+                            val clip = PlatformActions.readClipboardText()
+                            if (!clip.isNullOrBlank()) {
+                                onIntent(DownloaderIntent.UpdateDraftUrl(clip))
+                            }
+                        }) {
+                            Text(strings.pasteButton, color = palette.muted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .clickable { onIntent(DownloaderIntent.UpdateDraftUrl("")) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("✕", color = palette.dim, fontSize = 12.sp)
+                        }
+                    }
                     Button(
                         onClick = { onIntent(DownloaderIntent.SmartFetch) },
                         enabled = state.draft.url.isNotBlank() && !state.draft.isFetching,
@@ -639,6 +671,43 @@ private fun MainWorkspace(
                 }
             }
 
+            // Calm search bar once queue has 2+ items
+            if (state.jobs.size >= 2) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("⌕", color = palette.dim, fontSize = 14.sp)
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (state.searchQuery.isEmpty()) {
+                            Text(strings.searchPlaceholder, color = palette.dim, fontSize = 12.5.sp)
+                        }
+                        BasicTextField(
+                            value = state.searchQuery,
+                            onValueChange = { onIntent(DownloaderIntent.UpdateSearch(it)) },
+                            singleLine = true,
+                            cursorBrush = SolidColor(palette.accent),
+                            textStyle = TextStyle(color = palette.foreground, fontSize = 12.5.sp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (state.searchQuery.isNotEmpty()) {
+                        Text(
+                            "✕",
+                            color = palette.dim,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.clickable { onIntent(DownloaderIntent.UpdateSearch("")) },
+                        )
+                    }
+                }
+            }
+
             // Job cards or calm empty state
             val visible = state.visibleJobs
             if (visible.isEmpty()) {
@@ -700,6 +769,8 @@ private fun SimpleJobCard(
             job.error?.takeIf { job.status == JobStatus.FAILED }
                 ?: (strings.statusNames[job.status] ?: job.status.name)
         )
+        job.formattedSpeed?.let { add(localizeDigits(it, useFa)) }
+        job.formattedEta?.let { add(localizeDigits(it, useFa)) }
         job.formattedSize?.let { add(localizeDigits(it, useFa)) }
         if (job.status == JobStatus.COMPLETED && job.subLangs.isNotEmpty()) {
             add("${job.subLangs.joinToString("+").uppercase()} CC")
@@ -714,8 +785,8 @@ private fun SimpleJobCard(
             .background(palette.surface)
             .border(1.dp, palette.border, shape)
             .then(
-                if (canOpen) Modifier.clickable {
-                    if (!PlatformActions.playFile(mediaPath!!)) {
+                if (canOpen && mediaPath != null) Modifier.clickable {
+                    if (!PlatformActions.playFile(mediaPath)) {
                         onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
                     }
                 } else Modifier
@@ -792,10 +863,10 @@ private fun SimpleJobCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             when {
-                canOpen -> {
+                canOpen && mediaPath != null -> {
                     Button(
                         onClick = {
-                            if (!PlatformActions.playFile(mediaPath!!)) {
+                            if (!PlatformActions.playFile(mediaPath)) {
                                 onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
                             }
                         },
@@ -809,7 +880,7 @@ private fun SimpleJobCard(
                     }
                     OutlinedButton(
                         onClick = {
-                            if (!PlatformActions.openFolder(mediaPath!!)) {
+                            if (!PlatformActions.openFolder(mediaPath)) {
                                 onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
                             }
                         },
@@ -861,11 +932,22 @@ private fun SimpleJobCard(
                         Text("✕", color = palette.dim, fontSize = 13.sp)
                     }
                 }
-                job.isActive -> OutlinedButton(
-                    onClick = { onIntent(DownloaderIntent.PauseJob(job.id)) },
-                    shape = RoundedCornerShape(9.dp),
-                ) {
-                    Text(strings.pause, fontSize = 12.sp)
+                job.isActive -> {
+                    OutlinedButton(
+                        onClick = { onIntent(DownloaderIntent.PauseJob(job.id)) },
+                        shape = RoundedCornerShape(9.dp),
+                    ) {
+                        Text(strings.pause, fontSize = 12.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onIntent(DownloaderIntent.RemoveJob(job.id)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", color = palette.dim, fontSize = 13.sp)
+                    }
                 }
                 else -> Box(
                     modifier = Modifier
@@ -919,8 +1001,15 @@ private fun SingleVideoDialog(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    draft.resolvedMedia?.uploader?.let {
-                        Text(it, color = palette.muted, fontSize = 12.sp)
+                    val durText = draft.resolvedMedia?.durationSeconds?.let { sec ->
+                        val m = sec / 60
+                        val s = sec % 60
+                        if (m >= 60) "${m / 60}:${(m % 60).toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
+                        else "$m:${s.toString().padStart(2, '0')}"
+                    }
+                    val subMeta = listOfNotNull(draft.resolvedMedia?.uploader, durText).joinToString(" · ")
+                    if (subMeta.isNotBlank()) {
+                        Text(subMeta, color = palette.muted, fontSize = 12.sp)
                     }
                 }
             }
@@ -1280,6 +1369,7 @@ private fun PlaylistItemDetailPanel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsDialog(
     state: DownloaderState,
@@ -1343,14 +1433,29 @@ private fun SettingsDialog(
 
                 HorizontalDivider(color = palette.border)
                 Text(strings.whenDoneSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                SegmentedRow(
-                    options = listOf(PostAction.NOTIFY, PostAction.NONE, PostAction.SUSPEND, PostAction.SHUTDOWN).map {
-                        it to (strings.postActionNames[it] ?: it.name)
-                    },
-                    selected = settings.postAction,
-                    palette = palette,
-                    onSelect = { onIntent(DownloaderIntent.SetPostAction(it)) },
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PostAction.entries.forEach { action ->
+                        val selected = settings.postAction == action
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) palette.accent else palette.background)
+                                .border(1.dp, if (selected) palette.accent else palette.border, CircleShape)
+                                .clickable { onIntent(DownloaderIntent.SetPostAction(action)) }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                strings.postActionNames[action] ?: action.name,
+                                color = if (selected) palette.onAccent else palette.muted,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = settings.proxyUrl,

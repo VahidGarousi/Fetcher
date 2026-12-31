@@ -213,6 +213,28 @@ data class DownloadJob(
                 else -> "${kb.toInt()} KB"
             }
         }
+
+    val formattedSpeed: String?
+        get() {
+            if (speedBps <= 1.0 || status != JobStatus.DOWNLOADING) return null
+            val kb = speedBps / 1024.0
+            val mb = kb / 1024.0
+            return if (mb >= 1.0) "${((mb * 10).toInt() / 10.0)} MB/s" else "${kb.toInt()} KB/s"
+        }
+
+    val formattedEta: String?
+        get() {
+            val total = totalBytes ?: return null
+            if (speedBps <= 1.0 || status != JobStatus.DOWNLOADING || total <= downloadedBytes) return null
+            val secs = ((total - downloadedBytes) / speedBps).toLong().coerceAtLeast(1L)
+            val m = secs / 60L
+            val s = secs % 60L
+            return when {
+                m >= 60L -> "${m / 60}h ${m % 60}m left"
+                m >= 1L -> "${m}m ${s}s left"
+                else -> "${s}s left"
+            }
+        }
 }
 
 data class AddJobDraft(

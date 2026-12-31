@@ -130,6 +130,21 @@ class DownloaderReducerTest {
     }
 
     @Test
+    fun formatsLiveSpeedAndEta() {
+        val job = DownloadJob(
+            id = "2",
+            url = "https://www.youtube.com/watch?v=abc",
+            title = "Live",
+            status = JobStatus.DOWNLOADING,
+            downloadedBytes = 10_000_000L,
+            totalBytes = 100_000_000L,
+            speedBps = 2.0 * 1024.0 * 1024.0,
+        )
+        assertEquals("2.0 MB/s", job.formattedSpeed)
+        assertEquals("42s left", job.formattedEta)
+    }
+
+    @Test
     fun persianStringsAndDigits() {
         assertEquals("Fetchly", stringsFor(AppLanguage.EN).appTitle)
         assertTrue(stringsFor(AppLanguage.FA).isRtl)

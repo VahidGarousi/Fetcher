@@ -162,10 +162,12 @@ def test_download_rejects_invalid_profile_and_conflicting_audio_flags() -> None:
 
 
 def test_download_help_lists_profile_and_audio_copy() -> None:
+    import re
     result = runner.invoke(cli.app, ["download", "--help"])
     assert result.exit_code == 0
-    assert "--profile" in result.stdout
-    assert "--audio-copy" in result.stdout
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+    assert "--profile" in plain
+    assert "--audio-copy" in plain
     assert "--subs" in result.stdout
     assert "--dual-subs" in result.stdout
     assert "--embed-subs" in result.stdout
