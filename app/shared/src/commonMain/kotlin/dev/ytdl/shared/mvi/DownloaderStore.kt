@@ -77,8 +77,8 @@ class DownloaderStore(
                 )
             }
             scope.launch {
-                runCatching { engine.expandPlaylist(url) }
-                    .onSuccess { urls -> dispatch(DownloaderIntent.PlaylistLoaded(urls)) }
+                runCatching { engine.expandPlaylistDetails(url) }
+                    .onSuccess { details -> dispatch(DownloaderIntent.PlaylistDetailsLoaded(details)) }
                     .onFailure { err ->
                         dispatch(DownloaderIntent.PlaylistFailed(err.message ?: "Couldn't read playlist"))
                     }

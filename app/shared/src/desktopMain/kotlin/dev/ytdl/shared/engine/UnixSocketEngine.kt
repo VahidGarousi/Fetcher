@@ -7,10 +7,13 @@ import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.OutputMode
+import dev.ytdl.shared.model.PlaylistDetails
+import dev.ytdl.shared.model.PlaylistItemDraft
 import dev.ytdl.shared.model.RankingProfile
 import dev.ytdl.shared.model.ResolvedMedia
 import dev.ytdl.shared.model.SubtitleOption
 import dev.ytdl.shared.model.VideoFormatOption
+import dev.ytdl.shared.model.deriveYouTubeThumbnail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.StandardProtocolFamily
@@ -165,6 +168,7 @@ class UnixSocketEngine(
             url = map["url"]?.toString() ?: url,
             uploader = map["uploader"] as? String,
             durationSeconds = (map["duration_seconds"] as? Number)?.toInt(),
+            thumbnailUrl = (map["thumbnail_url"] as? String)?.takeIf { it.isNotBlank() } ?: deriveYouTubeThumbnail(url),
             chaptersCount = chapters.size,
             videos = videos,
             audios = audios,
@@ -177,6 +181,38 @@ class UnixSocketEngine(
         val map = requireOkResult(rpc("expand_playlist", """{"url":${escapeJson(url)}}""")) as? Map<String, Any?>
         val list = map?.get("urls") as? List<Any?> ?: return listOf(url)
         return list.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.ifEmpty { listOf(url) }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun expandPlaylistDetails(url: String): PlaylistDetails {
+        val map = requireOkResult(rpc("expand_playlist", """{"url":${escapeJson(url)}}""")) as? Map<String, Any?>
+        val rawItems = (map?.get("items") as? List<Any?>).orEmpty()
+        val items = if (rawItems.isNotEmpty()) {
+            rawItems.mapIndexedNotNull { idx, raw ->
+                val it = raw as? Map<String, Any?> ?: return@mapIndexedNotNull null
+                val itemUrl = it["url"]?.toString()?.takeIf(String::isNotBlank) ?: return@mapIndexedNotNull null
+                PlaylistItemDraft(
+                    index = idx,
+                    url = itemUrl,
+                    title = it["title"]?.toString()?.ifBlank { itemUrl } ?: itemUrl,
+                    durationSeconds = (it["duration_seconds"] as? Number)?.toInt(),
+                    thumbnailUrl = (it["thumbnail_url"] as? String)?.takeIf(String::isNotBlank)
+                        ?: deriveYouTubeThumbnail(itemUrl),
+                )
+            }
+        } else {
+            val urls = (map?.get("urls") as? List<Any?>).orEmpty().mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
+            urls.mapIndexed { idx, u ->
+                PlaylistItemDraft(index = idx, url = u, title = "Video ${idx + 1}", thumbnailUrl = deriveYouTubeThumbnail(u))
+            }
+        }
+        val cover = (map?.get("thumbnail_url") as? String)?.takeIf(String::isNotBlank)
+            ?: items.firstOrNull()?.thumbnailUrl
+        return PlaylistDetails(
+            title = map?.get("title")?.toString().orEmpty(),
+            thumbnailUrl = cover,
+            items = items,
+        )
     }
 
     @Suppress("UNCHECKED_CAST")

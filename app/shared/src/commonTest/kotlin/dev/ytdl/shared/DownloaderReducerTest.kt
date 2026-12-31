@@ -15,6 +15,7 @@ import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.model.ThemePreset
 import dev.ytdl.shared.model.VideoFilter
 import dev.ytdl.shared.model.VideoFormatOption
+import dev.ytdl.shared.model.deriveYouTubeThumbnail
 import dev.ytdl.shared.model.isPlaylistUrl
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderReducer
@@ -99,6 +100,19 @@ class DownloaderReducerTest {
 
         state = DownloaderReducer.reduce(state, DownloaderIntent.TogglePlaylistItemChecked(0))
         assertEquals(1, state.playlistDraft.selectedCount)
+    }
+
+    @Test
+    fun derivesYouTubeThumbnails() {
+        assertEquals(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
+            deriveYouTubeThumbnail("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+        )
+        assertEquals(
+            "https://i.ytimg.com/vi/abc123XYZ/mqdefault.jpg",
+            deriveYouTubeThumbnail("https://youtu.be/abc123XYZ?t=10"),
+        )
+        assertEquals(null, deriveYouTubeThumbnail("https://example.com/file.mp4"))
     }
 
     @Test

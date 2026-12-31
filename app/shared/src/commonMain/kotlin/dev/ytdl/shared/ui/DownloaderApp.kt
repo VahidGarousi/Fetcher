@@ -70,6 +70,7 @@ import dev.ytdl.shared.model.SimpleQualityPreset
 import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.model.ThemePreset
 import dev.ytdl.shared.model.VideoFilter
+import dev.ytdl.shared.model.deriveYouTubeThumbnail
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.theme.DownloaderPalette
@@ -691,25 +692,21 @@ private fun SimpleJobCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Simple media icon block
-        Box(
+        // Real 16:9 thumbnail (falls back to clean media glyph)
+        ThumbnailImage(
+            url = job.resolvedThumbnailUrl,
+            fallbackGlyph = when (job.category) {
+                DownloadCategory.AUDIO -> "♪"
+                DownloadCategory.PLAYLISTS -> "☰"
+                DownloadCategory.SUBTITLES -> "CC"
+                else -> "▶"
+            },
+            accentColor = accentColor,
+            bgColor = palette.surfaceElevated,
             modifier = Modifier
-                .size(width = 64.dp, height = 46.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(palette.surfaceElevated),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = when (job.category) {
-                    DownloadCategory.AUDIO -> "♪"
-                    DownloadCategory.PLAYLISTS -> "☰"
-                    DownloadCategory.SUBTITLES -> "CC"
-                    else -> "▶"
-                },
-                color = accentColor,
-                fontSize = 18.sp,
-            )
-        }
+                .size(width = 88.dp, height = 52.dp)
+                .clip(RoundedCornerShape(9.dp)),
+        )
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -800,17 +797,31 @@ private fun SingleVideoDialog(
         containerColor = palette.surface,
         shape = shape,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    draft.resolvedMedia?.title?.ifBlank { draft.url } ?: draft.url,
-                    color = palette.foreground,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ThumbnailImage(
+                    url = draft.resolvedMedia?.thumbnailUrl ?: deriveYouTubeThumbnail(draft.url),
+                    fallbackGlyph = "▶",
+                    accentColor = palette.accent,
+                    bgColor = palette.surfaceElevated,
+                    modifier = Modifier
+                        .size(width = 96.dp, height = 54.dp)
+                        .clip(RoundedCornerShape(9.dp)),
                 )
-                draft.resolvedMedia?.uploader?.let {
-                    Text(it, color = palette.muted, fontSize = 12.sp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        draft.resolvedMedia?.title?.ifBlank { draft.url } ?: draft.url,
+                        color = palette.foreground,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    draft.resolvedMedia?.uploader?.let {
+                        Text(it, color = palette.muted, fontSize = 12.sp)
+                    }
                 }
             }
         },
@@ -972,20 +983,41 @@ private fun PlaylistBatchDialog(
         containerColor = palette.surface,
         shape = RoundedCornerShape(palette.dialogRadiusDp.dp),
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(strings.playlistTitle, color = palette.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ThumbnailImage(
+                    url = pl.thumbnailUrl ?: pl.items.firstOrNull()?.thumbnailUrl,
+                    fallbackGlyph = "☰",
+                    accentColor = palette.playlist,
+                    bgColor = palette.playlistSoft,
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.playlistSoft)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
+                        .size(width = 88.dp, height = 50.dp)
+                        .clip(RoundedCornerShape(9.dp)),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        "${pl.selectedCount} / ${pl.items.size} ${strings.selectedSuffix}",
-                        color = palette.playlist,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        pl.title.ifBlank { strings.playlistTitle },
+                        color = palette.foreground,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.playlistSoft)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            "${pl.selectedCount} / ${pl.items.size} ${strings.selectedSuffix}",
+                            color = palette.playlist,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         },
@@ -1037,6 +1069,15 @@ private fun PlaylistBatchDialog(
                             Checkbox(
                                 checked = item.checked,
                                 onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistItemChecked(item.index)) },
+                            )
+                            ThumbnailImage(
+                                url = item.thumbnailUrl ?: deriveYouTubeThumbnail(item.url),
+                                fallbackGlyph = if (item.preset == SimpleQualityPreset.AUDIO_MP3) "♪" else "▶",
+                                accentColor = palette.accent,
+                                bgColor = palette.surfaceElevated,
+                                modifier = Modifier
+                                    .size(width = 64.dp, height = 36.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.title.ifBlank { item.url }, color = palette.foreground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1092,7 +1133,28 @@ private fun PlaylistItemDetailPanel(
                 Text(strings.done, color = palette.accent, fontSize = 12.sp)
             }
         }
-        Text(item.title.ifBlank { item.url }, color = palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ThumbnailImage(
+                url = item.thumbnailUrl ?: deriveYouTubeThumbnail(item.url),
+                fallbackGlyph = if (item.preset == SimpleQualityPreset.AUDIO_MP3) "♪" else "▶",
+                accentColor = palette.accent,
+                bgColor = palette.surfaceElevated,
+                modifier = Modifier
+                    .size(width = 88.dp, height = 50.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+            Text(
+                item.title.ifBlank { item.url },
+                color = palette.muted,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
         SimpleQualityPreset.entries.forEach { preset ->
             val on = item.preset == preset
             Row(

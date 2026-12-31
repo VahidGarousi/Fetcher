@@ -81,6 +81,15 @@ fun isPlaylistUrl(url: String): Boolean {
     return lowered.contains("list=") || lowered.contains("/playlist")
 }
 
+fun deriveYouTubeThumbnail(url: String): String? {
+    val trimmed = url.trim()
+    val vMatch = Regex("""[?&]v=([A-Za-z0-9_-]{6,})""").find(trimmed)
+    if (vMatch != null) return "https://i.ytimg.com/vi/${vMatch.groupValues[1]}/mqdefault.jpg"
+    val shortMatch = Regex("""youtu\.be/([A-Za-z0-9_-]{6,})""").find(trimmed)
+    if (shortMatch != null) return "https://i.ytimg.com/vi/${shortMatch.groupValues[1]}/mqdefault.jpg"
+    return null
+}
+
 data class VideoFormatOption(
     val formatId: String,
     val ext: String,
@@ -120,6 +129,7 @@ data class ResolvedMedia(
     val url: String,
     val uploader: String? = null,
     val durationSeconds: Int? = null,
+    val thumbnailUrl: String? = null,
     val chaptersCount: Int = 0,
     val videos: List<VideoFormatOption> = emptyList(),
     val audios: List<AudioFormatOption> = emptyList(),
@@ -130,11 +140,19 @@ data class PlaylistItemDraft(
     val index: Int,
     val url: String,
     val title: String = "",
+    val durationSeconds: Int? = null,
+    val thumbnailUrl: String? = null,
     val preset: SimpleQualityPreset = SimpleQualityPreset.FULL_HD,
     val includeSubs: Boolean = true,
     val checked: Boolean = true,
     val isCustomOverride: Boolean = false,
     val isArchived: Boolean = false,
+)
+
+data class PlaylistDetails(
+    val title: String = "",
+    val thumbnailUrl: String? = null,
+    val items: List<PlaylistItemDraft> = emptyList(),
 )
 
 data class DownloadJob(
@@ -152,7 +170,10 @@ data class DownloadJob(
     val dualSubs: Boolean = false,
     val error: String? = null,
     val outputPaths: List<String> = emptyList(),
+    val thumbnailUrl: String? = null,
 ) {
+    val resolvedThumbnailUrl: String?
+        get() = thumbnailUrl ?: deriveYouTubeThumbnail(url)
     val progress: Float
         get() {
             val total = totalBytes ?: return if (status == JobStatus.COMPLETED) 1f else 0f
@@ -242,6 +263,8 @@ data class AddJobDraft(
 
 data class PlaylistDraft(
     val sourceUrl: String = "",
+    val title: String = "",
+    val thumbnailUrl: String? = null,
     val isLoading: Boolean = false,
     val error: String? = null,
     val items: List<PlaylistItemDraft> = emptyList(),

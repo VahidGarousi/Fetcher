@@ -24,7 +24,7 @@ from ytdl.picker import (
     rank_video_formats,
     select_by_preset,
 )
-from ytdl.playlist import expand_playlist_url, is_playlist_url
+from ytdl.playlist import expand_playlist_details, expand_playlist_url, is_playlist_url
 from ytdl.post_actions import execute_post_action
 from ytdl.queue_store import QueuedJob, QueueStore
 from ytdl.segmented import ALL_CATEGORIES, classify_category
@@ -235,8 +235,15 @@ class DaemonService:
             url = str(params.get("url") or "").strip()
             if not url:
                 raise ValueError("url is required")
-            items = expand_playlist_url(url) if is_playlist_url(url) else [url]
-            return {"urls": items, "count": len(items)}
+            if is_playlist_url(url):
+                return expand_playlist_details(url)
+            return {
+                "title": "",
+                "thumbnail_url": None,
+                "urls": [url],
+                "items": [{"url": url, "video_id": "", "title": url, "duration_seconds": None, "thumbnail_url": None}],
+                "count": 1,
+            }
 
         if method == "shutdown_daemon":
             self._stop_event.set()
