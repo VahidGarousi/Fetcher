@@ -38,6 +38,7 @@ object UiPrefs {
                 speedLimitKbps = props.getProperty("speedLimitKbps")?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                 postAction = PostAction.entries.firstOrNull { it.wireName == props.getProperty("postAction") } ?: PostAction.NOTIFY,
                 proxyUrl = props.getProperty("proxyUrl").orEmpty(),
+                showTrayIcon = props.getProperty("showTrayIcon")?.toBoolean() ?: true,
             )
         }.getOrDefault(AppSettings())
     }
@@ -52,6 +53,7 @@ object UiPrefs {
                 setProperty("speedLimitKbps", settings.speedLimitKbps.toString())
                 setProperty("postAction", settings.postAction.wireName)
                 setProperty("proxyUrl", settings.proxyUrl)
+                setProperty("showTrayIcon", settings.showTrayIcon.toString())
             }
             file.outputStream().use { props.store(it, "Fetchly UI preferences") }
         }

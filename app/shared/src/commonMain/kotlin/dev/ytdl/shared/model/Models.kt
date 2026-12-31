@@ -516,6 +516,7 @@ data class AppSettings(
     val dualSubsDefault: Boolean = true,
     val embedChaptersDefault: Boolean = true,
     val skipArchivedDefault: Boolean = true,
+    val showTrayIcon: Boolean = true,
     val daemonEndpoint: String = "unix",
 )
 

@@ -99,6 +99,7 @@ fun DownloaderApp(
     onIntent: (DownloaderIntent) -> Unit,
     palette: DownloaderPalette? = null,
     systemLanguageCode: String = "en",
+    showTraySettings: Boolean = false,
 ) {
     val activePalette = fetchlyPalette(state.settings.themeMode)
     val strings = stringsFor(state.settings.language, systemLanguageCode)
@@ -181,6 +182,7 @@ fun DownloaderApp(
                     state = state,
                     strings = strings,
                     palette = activePalette,
+                    showTraySettings = showTraySettings,
                     onIntent = onIntent,
                 )
             }
@@ -2732,6 +2734,7 @@ private fun SettingsDialog(
     state: DownloaderState,
     strings: AppStrings,
     palette: DownloaderPalette,
+    showTraySettings: Boolean = false,
     onIntent: (DownloaderIntent) -> Unit,
 ) {
     val settings = state.settings
@@ -2794,6 +2797,16 @@ private fun SettingsDialog(
                 ) {
                     Text(strings.autoRetryLabel, color = palette.foreground, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     Switch(checked = settings.autoRetry, onCheckedChange = { onIntent(DownloaderIntent.ToggleAutoRetry(it)) })
+                }
+                if (showTraySettings) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(strings.showTrayIconLabel, color = palette.foreground, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = settings.showTrayIcon, onCheckedChange = { onIntent(DownloaderIntent.ToggleShowTrayIcon(it)) })
+                    }
                 }
 
                 HorizontalDivider(color = palette.border)

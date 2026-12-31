@@ -36,14 +36,3 @@ Run commands from the repository root:
 # Build Android debug APK
 ./gradlew :androidApp:assembleDebug
 ```
-
-## Omarchy Bar Plugin
-
-The companion Quickshell bar widget lives in `../omarchy-plugin/`:
-
-```bash
-omarchy plugin validate ../omarchy-plugin
-cp -a ../omarchy-plugin ~/.config/omarchy/plugins/vahid.downloader
-omarchy-shell shell rescanPlugins
-omarchy plugin enable vahid.downloader
-```

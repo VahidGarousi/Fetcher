@@ -141,6 +141,7 @@ sealed interface DownloaderIntent {
     data class SetDaemonEndpoint(val endpoint: String) : DownloaderIntent
     data class SetPostAction(val action: PostAction) : DownloaderIntent
     data class ToggleAutoRetry(val enabled: Boolean) : DownloaderIntent
+    data class ToggleShowTrayIcon(val enabled: Boolean) : DownloaderIntent
     data object DismissError : DownloaderIntent
 
     // In-app updates, signed engine packs & legitimate browser cookies
@@ -437,6 +438,7 @@ object DownloaderReducer {
         is DownloaderIntent.SetDaemonEndpoint -> state.copy(settings = state.settings.copy(daemonEndpoint = intent.endpoint))
         is DownloaderIntent.SetPostAction -> state.copy(settings = state.settings.copy(postAction = intent.action))
         is DownloaderIntent.ToggleAutoRetry -> state.copy(settings = state.settings.copy(autoRetry = intent.enabled))
+        is DownloaderIntent.ToggleShowTrayIcon -> state.copy(settings = state.settings.copy(showTrayIcon = intent.enabled))
         DownloaderIntent.DismissError -> state.copy(errorMessage = null)
         is DownloaderIntent.OpenUpdatesDialog -> state.copy(updatesDialogOpen = intent.open)
         is DownloaderIntent.OpenReportDialog -> state.copy(
