@@ -191,6 +191,28 @@ data class DownloadJob(
 
     val isOngoingGroup: Boolean
         get() = status != JobStatus.COMPLETED && status != JobStatus.CANCELLED
+
+    val primaryMediaPath: String?
+        get() {
+            val mediaExts = setOf("mkv", "mp4", "webm", "mov", "avi", "m4v", "mp3", "m4a", "opus", "ogg", "flac", "wav", "aac")
+            return outputPaths.firstOrNull { path ->
+                path.substringAfterLast('.', "").lowercase() in mediaExts
+            } ?: outputPaths.firstOrNull()
+        }
+
+    val formattedSize: String?
+        get() {
+            val bytes = (if (downloadedBytes > 0L) downloadedBytes else totalBytes) ?: return null
+            if (bytes <= 0L) return null
+            val kb = bytes / 1024.0
+            val mb = kb / 1024.0
+            val gb = mb / 1024.0
+            return when {
+                gb >= 1.0 -> "${((gb * 10).toInt() / 10.0)} GB"
+                mb >= 1.0 -> "${((mb * 10).toInt() / 10.0)} MB"
+                else -> "${kb.toInt()} KB"
+            }
+        }
 }
 
 data class AddJobDraft(

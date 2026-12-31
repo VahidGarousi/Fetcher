@@ -27,6 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,6 +53,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -525,6 +528,14 @@ private fun MainWorkspace(
                             onValueChange = { onIntent(DownloaderIntent.UpdateDraftUrl(it)) },
                             singleLine = true,
                             cursorBrush = SolidColor(palette.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(
+                                onGo = {
+                                    if (state.draft.url.isNotBlank() && !state.draft.isFetching) {
+                                        onIntent(DownloaderIntent.SmartFetch)
+                                    }
+                                }
+                            ),
                             textStyle = TextStyle(color = palette.foreground, fontSize = 14.sp),
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -615,10 +626,13 @@ private fun MainWorkspace(
                         }
                     }
                 }
-                if (isWide && state.jobs.isNotEmpty()) {
+                val hasPaused = state.jobs.any { it.status == JobStatus.PAUSED }
+                if (isWide && hasPaused) {
                     TextButton(onClick = { onIntent(DownloaderIntent.ResumeAll) }) {
                         Text(strings.resumeAll, color = palette.muted, fontSize = 12.sp)
                     }
+                }
+                if (isWide && state.activeCount > 0) {
                     TextButton(onClick = { onIntent(DownloaderIntent.PauseAll) }) {
                         Text(strings.pauseAll, color = palette.muted, fontSize = 12.sp)
                     }
@@ -679,8 +693,19 @@ private fun SimpleJobCard(
         else -> palette.accent
     }
     val pct = (job.progress * 100).toInt()
-    val statusText = job.error?.takeIf { job.status == JobStatus.FAILED }
-        ?: (strings.statusNames[job.status] ?: job.status.name)
+    val mediaPath = job.primaryMediaPath
+    val canOpen = job.status == JobStatus.COMPLETED && !mediaPath.isNullOrBlank()
+    val statusParts = buildList {
+        add(
+            job.error?.takeIf { job.status == JobStatus.FAILED }
+                ?: (strings.statusNames[job.status] ?: job.status.name)
+        )
+        job.formattedSize?.let { add(localizeDigits(it, useFa)) }
+        if (job.status == JobStatus.COMPLETED && job.subLangs.isNotEmpty()) {
+            add("${job.subLangs.joinToString("+").uppercase()} CC")
+        }
+    }
+    val statusText = statusParts.joinToString(" · ")
 
     Row(
         modifier = Modifier
@@ -688,6 +713,13 @@ private fun SimpleJobCard(
             .clip(shape)
             .background(palette.surface)
             .border(1.dp, palette.border, shape)
+            .then(
+                if (canOpen) Modifier.clickable {
+                    if (!PlatformActions.playFile(mediaPath!!)) {
+                        onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
+                    }
+                } else Modifier
+            )
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -754,28 +786,96 @@ private fun SimpleJobCard(
             }
         }
 
-        // Single clear primary action
-        when {
-            job.status == JobStatus.PAUSED -> OutlinedButton(
-                onClick = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
-                shape = RoundedCornerShape(9.dp),
-            ) {
-                Text(strings.resume, fontSize = 12.sp)
-            }
-            job.status == JobStatus.FAILED -> OutlinedButton(
-                onClick = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
-                shape = RoundedCornerShape(9.dp),
-            ) {
-                Text(strings.retry, color = palette.warning, fontSize = 12.sp)
-            }
-            job.isActive -> OutlinedButton(
-                onClick = { onIntent(DownloaderIntent.PauseJob(job.id)) },
-                shape = RoundedCornerShape(9.dp),
-            ) {
-                Text(strings.pause, fontSize = 12.sp)
-            }
-            else -> TextButton(onClick = { onIntent(DownloaderIntent.RemoveJob(job.id)) }) {
-                Text(strings.remove, color = palette.muted, fontSize = 12.sp)
+        // Clear, helpful actions per lifecycle state
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when {
+                canOpen -> {
+                    Button(
+                        onClick = {
+                            if (!PlatformActions.playFile(mediaPath!!)) {
+                                onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
+                            }
+                        },
+                        shape = RoundedCornerShape(9.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accentSoft,
+                            contentColor = palette.accent,
+                        ),
+                    ) {
+                        Text("▶ ${strings.play}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (!PlatformActions.openFolder(mediaPath!!)) {
+                                onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
+                            }
+                        },
+                        shape = RoundedCornerShape(9.dp),
+                    ) {
+                        Text(strings.folder, color = palette.foreground, fontSize = 12.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onIntent(DownloaderIntent.RemoveJob(job.id)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", color = palette.dim, fontSize = 13.sp)
+                    }
+                }
+                job.status == JobStatus.PAUSED -> {
+                    OutlinedButton(
+                        onClick = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
+                        shape = RoundedCornerShape(9.dp),
+                    ) {
+                        Text(strings.resume, fontSize = 12.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onIntent(DownloaderIntent.RemoveJob(job.id)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", color = palette.dim, fontSize = 13.sp)
+                    }
+                }
+                job.status == JobStatus.FAILED -> {
+                    OutlinedButton(
+                        onClick = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
+                        shape = RoundedCornerShape(9.dp),
+                    ) {
+                        Text(strings.retry, color = palette.warning, fontSize = 12.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onIntent(DownloaderIntent.RemoveJob(job.id)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", color = palette.dim, fontSize = 13.sp)
+                    }
+                }
+                job.isActive -> OutlinedButton(
+                    onClick = { onIntent(DownloaderIntent.PauseJob(job.id)) },
+                    shape = RoundedCornerShape(9.dp),
+                ) {
+                    Text(strings.pause, fontSize = 12.sp)
+                }
+                else -> Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onIntent(DownloaderIntent.RemoveJob(job.id)) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("✕", color = palette.dim, fontSize = 13.sp)
+                }
             }
         }
     }
