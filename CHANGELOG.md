@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Smart Fetch Formats Dialog** (Figma 2-column video/audio picker): codec (`H.264`/`VP9`/`AV1`), container (`MP4`/`MKV`/`WEBM`), FPS, HDR, file sizes, subtitle chips, dual-subs, chapters, UTF-8 BOM, and live estimated size.
-- **GitHub Releases In-App Updater (Fetchly-native UI):** Checks `VahidGarousi/downloader` and `yt-dlp/yt-dlp` GitHub Releases with per-component cards, pre-release toggles, proxy toggle, `SHA2-256SUMS` verification, atomic swap, rollback, and `update-journal.json`.
+- **GitHub Releases In-App Updater (Fetchly-native UI):** Checks `VahidGarousi/Fetcher` and `yt-dlp/yt-dlp` GitHub Releases with per-component cards, pre-release toggles, proxy toggle, `SHA2-256SUMS` verification, atomic swap, rollback, and `update-journal.json`.
 - **Signed Engine Packs (`.fpkg`):** Detached Ed25519 + SHA-256 verification via `openssl`, path-traversal protection, and honest OS keyring reporting (`algoOps`-inspired).
 - **Confirmed codec installer** (`ffmpeg`, `dav1d`, `mpv`) via `pkexec` with transparent command preview.
 

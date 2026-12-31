@@ -7,7 +7,7 @@ import dev.ytdl.shared.model.UpdateStatus
  * exact payload before opening a pre-filled GitHub Issue. Never sends telemetry silently.
  */
 object IssueReporter {
-    private const val REPO_ISSUES_NEW = "https://github.com/VahidGarousi/downloader/issues/new"
+    private const val REPO_ISSUES_NEW = "https://github.com/VahidGarousi/Fetcher/issues/new"
 
     private val urlCredsRegex = Regex("""(https?|socks5h?)://[^/\s:@]+:[^/\s@]+@""", RegexOption.IGNORE_CASE)
     private val bearerRegex = Regex("""(Bearer\s+)[A-Za-z0-9._\-~+/]+=*""", RegexOption.IGNORE_CASE)

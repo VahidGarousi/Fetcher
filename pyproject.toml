@@ -44,10 +44,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/VahidGarousi/downloader"
-Repository = "https://github.com/VahidGarousi/downloader"
-Issues = "https://github.com/VahidGarousi/downloader/issues"
-Changelog = "https://github.com/VahidGarousi/downloader/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/VahidGarousi/Fetcher"
+Repository = "https://github.com/VahidGarousi/Fetcher"
+Issues = "https://github.com/VahidGarousi/Fetcher/issues"
+Changelog = "https://github.com/VahidGarousi/Fetcher/blob/main/CHANGELOG.md"
 
 [project.scripts]
 ytdl = "ytdl.cli:run"

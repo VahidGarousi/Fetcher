@@ -13,7 +13,7 @@ Thanks for your interest in contributing to **ytdl**!
 ### Clone & install
 
 ```bash
-git clone https://github.com/VahidGarousi/downloader.git
+git clone https://github.com/VahidGarousi/Fetcher.git
 cd downloader
 uv sync --dev
 ```
