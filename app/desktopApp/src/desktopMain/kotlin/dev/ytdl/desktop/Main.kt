@@ -78,6 +78,28 @@ fun main(args: Array<String>) {
         }
         val state by store.state.collectAsState()
         val sysLang = remember { java.util.Locale.getDefault().language.ifBlank { "en" } }
+        val localAppVersion = remember { AppSelfUpdater.installedVersion() }
+
+        // Never trust an older running daemon's app_version over this desktop binary's own version.
+        LaunchedEffect(state.updateStatus.appVersion, state.updateStatus.appLatest, state.updateStatus.appUpdateAvailable) {
+            val status = state.updateStatus
+            val actualUpdateAvailable = AppSelfUpdater.isNewerVersion(status.appLatest, localAppVersion)
+            if (status.appVersion != localAppVersion || status.appUpdateAvailable != actualUpdateAvailable) {
+                store.dispatch(
+                    DownloaderIntent.UpdatesLoaded(
+                        status.copy(
+                            appVersion = localAppVersion,
+                            appUpdateAvailable = actualUpdateAvailable,
+                            appStatusText = if (!actualUpdateAvailable && status.appLatest != null) {
+                                "Fetchly v$localAppVersion already up to date."
+                            } else {
+                                status.appStatusText
+                            },
+                        )
+                    )
+                )
+            }
+        }
 
         LaunchedEffect(Unit) {
             DaemonLauncher.ensureRunning(engine)

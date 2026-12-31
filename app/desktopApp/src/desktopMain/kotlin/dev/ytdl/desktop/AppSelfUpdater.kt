@@ -165,13 +165,52 @@ object AppSelfUpdater {
         cancelled.set(true)
     }
 
+    fun installedVersion(fallback: String = "1.2.1"): String {
+        val prop = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("fetchly.app.version")?.takeIf { it.isNotBlank() }
+        if (prop != null) return prop.removePrefix("v").removePrefix("V")
+        val journalVer = loadJournal().getProperty("version")?.takeIf { it.isNotBlank() }
+        val state = loadJournal().getProperty("state").orEmpty()
+        if (journalVer != null && state in setOf("completed", "idle")) return journalVer.removePrefix("v").removePrefix("V")
+        return fallback
+    }
+
+    fun isNewerVersion(latest: String?, current: String): Boolean {
+        if (latest.isNullOrBlank()) return false
+        val a = Regex("""\d+""").findAll(latest.substringBefore('-')).map { it.value.toIntOrNull() ?: 0 }.toList()
+        val b = Regex("""\d+""").findAll(current.substringBefore('-')).map { it.value.toIntOrNull() ?: 0 }.toList()
+        if (a.isEmpty() || b.isEmpty()) return false
+        val maxLen = maxOf(a.size, b.size)
+        for (i in 0 until maxLen) {
+            val av = a.getOrElse(i) { 0 }
+            val bv = b.getOrElse(i) { 0 }
+            if (av != bv) return av > bv
+        }
+        return false
+    }
+
     fun launchPendingRestart(): Boolean {
         val cmd = pendingRestartCommand ?: return false
         return runCatching {
-            ProcessBuilder(cmd)
+            val finalCmd = if (UnixSocketEngine.isWindows()) {
+                cmd
+            } else {
+                // Fully detach in a new session with a short delay so the old process
+                // releases its window/resources before the new binary starts.
+                val hasSetsid = runCatching {
+                    ProcessBuilder("which", "setsid").start().waitFor() == 0
+                }.getOrDefault(false)
+                val shellCmd = listOf("/bin/sh", "-c", "sleep 0.8; exec \"$@\"", "fetchly-restart") + cmd
+                if (hasSetsid) listOf("setsid", "-f") + shellCmd else shellCmd
+            }
+            val pb = ProcessBuilder(finalCmd)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
+            val nullDev = File(if (UnixSocketEngine.isWindows()) "NUL" else "/dev/null")
+            if (nullDev.exists()) {
+                pb.redirectInput(ProcessBuilder.Redirect.from(nullDev))
+            }
+            pb.start()
             true
         }.getOrDefault(false)
     }
