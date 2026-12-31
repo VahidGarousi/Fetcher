@@ -482,7 +482,7 @@ class LocalAndroidEngine(
         val ver = if (ensureReady()) runCatching { YoutubeDL.getInstance().version(context) }.getOrNull() else null
         val pkgVer = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.3.2"
+        }.getOrNull() ?: "1.3.3"
         UpdateStatus(
             appVersion = pkgVer,
             engineVersion = ver,

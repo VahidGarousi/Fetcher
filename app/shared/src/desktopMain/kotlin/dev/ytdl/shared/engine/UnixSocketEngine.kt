@@ -143,7 +143,7 @@ class UnixSocketEngine(
     private fun parseUpdateStatus(map: Map<String, Any?>): UpdateStatus {
         val packs = (map["installed_packs"] as? List<Any?>).orEmpty()
         return UpdateStatus(
-            appVersion = (map["app_version"] as? String) ?: "1.3.2",
+            appVersion = (map["app_version"] as? String) ?: "1.3.3",
             appLatest = map["app_latest"] as? String,
             appUpdateAvailable = (map["app_update_available"] as? Boolean) ?: false,
             appReleaseUrl = (map["app_release_url"] as? String) ?: "https://github.com/VahidGarousi/Fetchly/releases",

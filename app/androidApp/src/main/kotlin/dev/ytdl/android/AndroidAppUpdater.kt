@@ -193,7 +193,7 @@ object AndroidAppUpdater {
             )
             val check = checkLatestRelease(includePrerelease = includePrerelease, proxyUrl = proxyUrl)
             val dlUrl = check.downloadUrl ?: error("No Android APK asset found in latest release.")
-            val fileName = check.assetName ?: "androidApp-debug.apk"
+            val fileName = check.assetName ?: "androidApp-release.apk"
             val version = check.latestVersion ?: "latest"
             val partFile = File(updatesDir, "$fileName.part")
             val apkFile = File(updatesDir, fileName)

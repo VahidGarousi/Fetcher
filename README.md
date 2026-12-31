@@ -63,7 +63,7 @@ Download `Fetchly-*.exe` (or `Fetchly-*.msi` / portable `Fetchly-windows-x86_64.
 3. Launch **Fetchly** — it connects to the local engine over `127.0.0.1:47890` and starts `ytdl daemon --tcp 127.0.0.1:47890` automatically.
 
 ### Android (Standalone App)
-Download `androidApp-debug.apk` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest), enable installing apps from unknown sources, and install it. Fetchly Android embeds Python, `yt-dlp`, and `ffmpeg` directly inside the APK — no PC or daemon required. Downloads are saved directly to `Downloads/Fetchly/`.
+Download `androidApp-release.apk` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest), enable installing apps from unknown sources, and install it. Fetchly Android embeds Python, `yt-dlp`, and `ffmpeg` directly inside the APK — no PC or daemon required. Downloads are saved directly to `Downloads/Fetchly/`. *(Upgrading from an older `androidApp-debug.apk`? Uninstall it once before installing the signed release APK.)*
 
 ### Interactive CLI (`fetchly` — Omarchy-style with `gum`)
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/) (plus `yt-dlp` and `ffmpeg`):

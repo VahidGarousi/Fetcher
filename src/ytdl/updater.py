@@ -34,7 +34,7 @@ import httpx
 
 from ytdl.paths import resolve_paths
 
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 GITHUB_REPO = "VahidGarousi/Fetchly"
 YTDLP_GITHUB_REPO = "yt-dlp/yt-dlp"
 PACK_FORMAT = "fetchly-pack-v1"
