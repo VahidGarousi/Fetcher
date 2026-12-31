@@ -7,11 +7,19 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 import threading
 import time
 from urllib.parse import urlparse
 
 import httpx
+
+_CONTENT_RANGE_TOTAL_RE = re.compile(r"^bytes\s+\d+-\d+/(\d+)$", re.IGNORECASE)
+_RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+
+
+class _RangeIgnoredError(RuntimeError):
+    """Raised internally when a server ignores Range on a non-zero segment."""
 
 CATEGORY_EXTENSIONS: dict[str, set[str]] = {
     "video": {".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".m4v"},
@@ -139,16 +147,38 @@ class SegmentedDownloader:
         return httpx.Client(**kwargs), True  # type: ignore[arg-type]
 
     def _probe(self, client: httpx.Client, url: str, headers: dict[str, str]) -> tuple[bool, int | None]:
+        total: int | None = None
         try:
             head = client.head(url, headers=headers)
             if head.status_code < 400:
                 accept = (head.headers.get("Accept-Ranges") or "").lower()
                 length = head.headers.get("Content-Length")
                 total = int(length) if length and length.isdigit() else None
-                return ("bytes" in accept and total is not None and total > 0), total
+                if "bytes" in accept and total is not None and total > 0:
+                    return True, total
+                if "none" in accept:
+                    return False, total
         except httpx.HTTPError:
             pass
-        return False, None
+
+        # Fallback: 1-byte Range GET for CDNs that reject HEAD (e.g. 405) or omit Accept-Ranges.
+        probe_headers = dict(headers)
+        probe_headers["Range"] = "bytes=0-0"
+        try:
+            with client.stream("GET", url, headers=probe_headers) as resp:
+                if resp.status_code == 206:
+                    match = _CONTENT_RANGE_TOTAL_RE.match((resp.headers.get("Content-Range") or "").strip())
+                    if match:
+                        ranged_total = int(match.group(1))
+                        if ranged_total > 0:
+                            return True, ranged_total
+                elif resp.status_code == 200:
+                    length = resp.headers.get("Content-Length")
+                    if length and length.isdigit():
+                        total = int(length)
+        except httpx.HTTPError:
+            pass
+        return False, total
 
     def _download_segment(
         self,
@@ -173,13 +203,17 @@ class SegmentedDownloader:
             req_headers["Range"] = f"bytes={start + offset}-{end}"
             try:
                 with client.stream("GET", url, headers=req_headers) as response:
-                    if response.status_code in (429, 503):
+                    if response.status_code in _RETRYABLE_STATUS_CODES:
                         if attempt >= self.max_retries:
                             response.raise_for_status()
                         attempt += 1
                         self._sleep(min(2.0 ** attempt, 30.0))
                         continue
                     response.raise_for_status()
+                    if response.status_code != 206 and (start > 0 or offset > 0):
+                        raise _RangeIgnoredError(
+                            f"Server returned HTTP {response.status_code} instead of 206 for range {start + offset}-{end}"
+                        )
                     mode = "ab" if offset > 0 and response.status_code == 206 else "wb"
                     if mode == "wb":
                         offset = 0
@@ -205,6 +239,42 @@ class SegmentedDownloader:
                 attempt += 1
                 self._sleep(min(2.0 ** attempt, 30.0))
 
+    def _download_single(
+        self,
+        client: httpx.Client,
+        url: str,
+        target_path: Path,
+        req_headers: dict[str, str],
+        total_hint: int | None,
+        progress_cb: Callable[[int, int | None], None] | None,
+        should_stop: Callable[[], bool] | None,
+    ) -> SegmentedResult:
+        tmp_path = Path(f"{target_path}.part")
+        total_read = 0
+        with client.stream("GET", url, headers=req_headers) as response:
+            response.raise_for_status()
+            cl = response.headers.get("Content-Length")
+            total = int(cl) if cl and cl.isdigit() else total_hint
+            with tmp_path.open("wb") as fh:
+                for chunk in response.iter_bytes(chunk_size=self.chunk_size):
+                    if should_stop is not None and should_stop():
+                        raise InterruptedError("Download paused")
+                    if not chunk:
+                        continue
+                    if self.limiter is not None:
+                        self.limiter.consume(len(chunk))
+                    fh.write(chunk)
+                    total_read += len(chunk)
+                    if progress_cb is not None:
+                        progress_cb(total_read, total)
+        os.replace(tmp_path, target_path)
+        return SegmentedResult(
+            target_path=target_path,
+            total_bytes=total_read,
+            segments_used=1,
+            used_range=False,
+        )
+
     def download(
         self,
         *,
@@ -224,35 +294,19 @@ class SegmentedDownloader:
         try:
             supports_range, total_bytes = self._probe(client, url, req_headers)
             if not supports_range or total_bytes is None or self.max_connections == 1:
-                tmp_path = Path(f"{target_path}.part")
-                with client.stream("GET", url, headers=req_headers) as response:
-                    response.raise_for_status()
-                    cl = response.headers.get("Content-Length")
-                    total = int(cl) if cl and cl.isdigit() else total_bytes
-                    with tmp_path.open("wb") as fh:
-                        for chunk in response.iter_bytes(chunk_size=self.chunk_size):
-                            if should_stop is not None and should_stop():
-                                raise InterruptedError("Download paused")
-                            if not chunk:
-                                continue
-                            if self.limiter is not None:
-                                self.limiter.consume(len(chunk))
-                            fh.write(chunk)
-                            total_read += len(chunk)
-                            if progress_cb is not None:
-                                progress_cb(total_read, total)
-                os.replace(tmp_path, target_path)
-                return SegmentedResult(
-                    target_path=target_path,
-                    total_bytes=total_read,
-                    segments_used=1,
-                    used_range=False,
+                return self._download_single(
+                    client, url, target_path, req_headers, total_bytes, progress_cb, should_stop
                 )
 
             ranges = plan_segments(
                 total_bytes, self.max_connections, min_segment_bytes=self.min_segment_bytes
             )
             seg_paths = [Path(f"{target_path}.seg{idx}") for idx in range(len(ranges))]
+            for seg_path, (start, end) in zip(seg_paths, ranges):
+                if seg_path.exists():
+                    total_read += min(seg_path.stat().st_size, end - start + 1)
+            if total_read > 0 and progress_cb is not None:
+                progress_cb(total_read, total_bytes)
 
             def _add_progress(delta: int) -> None:
                 nonlocal total_read
@@ -261,23 +315,30 @@ class SegmentedDownloader:
                     if progress_cb is not None:
                         progress_cb(total_read, total_bytes)
 
-            with ThreadPoolExecutor(max_workers=len(ranges)) as pool:
-                futures = [
-                    pool.submit(
-                        self._download_segment,
-                        client,
-                        url,
-                        req_headers,
-                        seg_paths[idx],
-                        start,
-                        end,
-                        _add_progress,
-                        should_stop,
-                    )
-                    for idx, (start, end) in enumerate(ranges)
-                ]
-                for future in as_completed(futures):
-                    future.result()
+            try:
+                with ThreadPoolExecutor(max_workers=len(ranges)) as pool:
+                    futures = [
+                        pool.submit(
+                            self._download_segment,
+                            client,
+                            url,
+                            req_headers,
+                            seg_paths[idx],
+                            start,
+                            end,
+                            _add_progress,
+                            should_stop,
+                        )
+                        for idx, (start, end) in enumerate(ranges)
+                    ]
+                    for future in as_completed(futures):
+                        future.result()
+            except _RangeIgnoredError:
+                for seg_path in seg_paths:
+                    seg_path.unlink(missing_ok=True)
+                return self._download_single(
+                    client, url, target_path, req_headers, total_bytes, progress_cb, should_stop
+                )
 
             part_path = Path(f"{target_path}.part")
             with part_path.open("wb") as out_fh:

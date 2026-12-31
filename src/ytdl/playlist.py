@@ -45,12 +45,25 @@ def expand_playlist_url(
     *,
     start: int | None = None,
     end: int | None = None,
-    executable: str = "yt-dlp",
+    executable: str | None = None,
+    cookies_from_browser: str | None = None,
+    cookies_file: str | None = None,
+    proxy_url: str | None = None,
     timeout: float = 30.0,
     runner: RunnerFn | None = None,
 ) -> list[str]:
     """Expand a playlist URL into individual video URLs via ``yt-dlp --flat-playlist``."""
-    cmd = [executable, "--flat-playlist", "--dump-single-json", "--no-warnings", url]
+    from ytdl.updater import resolve_ytdlp_executable
+
+    exe = executable or resolve_ytdlp_executable()
+    cmd = [exe, "--flat-playlist", "--dump-single-json", "--no-warnings"]
+    if cookies_from_browser:
+        cmd.extend(["--cookies-from-browser", cookies_from_browser])
+    elif cookies_file:
+        cmd.extend(["--cookies", cookies_file])
+    if proxy_url and proxy_url.strip():
+        cmd.extend(["--proxy", proxy_url.strip()])
+    cmd.append(url)
     try:
         completed = (
             runner(cmd)
@@ -60,7 +73,7 @@ def expand_playlist_url(
     except subprocess.TimeoutExpired as exc:
         raise NetworkTimeoutError(f"Playlist expansion timed out for {url}") from exc
     except OSError as exc:
-        raise BackendError(f"Failed to execute {executable}: {exc}") from exc
+        raise BackendError(f"Failed to execute {exe}: {exc}") from exc
 
     if completed.returncode != 0:
         raise BackendError(f"Playlist expansion failed: {completed.stderr.strip()}")
@@ -74,6 +87,9 @@ def expand_playlist_url(
     urls: list[str] = []
     for entry in entries:
         if not isinstance(entry, dict):
+            continue
+        raw_title = str(entry.get("title") or "").strip()
+        if raw_title in {"[Deleted video]", "[Private video]"}:
             continue
         item_url = entry.get("url") or entry.get("webpage_url")
         if item_url:
@@ -110,6 +126,7 @@ def expand_playlist_details(
     executable: str | None = None,
     cookies_from_browser: str | None = None,
     cookies_file: str | None = None,
+    proxy_url: str | None = None,
     timeout: float = 30.0,
     runner: RunnerFn | None = None,
 ) -> dict[str, object]:
@@ -122,6 +139,8 @@ def expand_playlist_details(
         cmd.extend(["--cookies-from-browser", cookies_from_browser])
     elif cookies_file:
         cmd.extend(["--cookies", cookies_file])
+    if proxy_url and proxy_url.strip():
+        cmd.extend(["--proxy", proxy_url.strip()])
     cmd.append(url)
     try:
         completed = (
@@ -185,7 +204,10 @@ def expand_urls(
     *,
     start: int | None = None,
     end: int | None = None,
-    executable: str = "yt-dlp",
+    executable: str | None = None,
+    cookies_from_browser: str | None = None,
+    cookies_file: str | None = None,
+    proxy_url: str | None = None,
     runner: RunnerFn | None = None,
 ) -> list[str]:
     """Expand a mixed list of single-video and playlist URLs."""
@@ -194,7 +216,14 @@ def expand_urls(
         if is_playlist_url(url):
             expanded.extend(
                 expand_playlist_url(
-                    url, start=start, end=end, executable=executable, runner=runner
+                    url,
+                    start=start,
+                    end=end,
+                    executable=executable,
+                    cookies_from_browser=cookies_from_browser,
+                    cookies_file=cookies_file,
+                    proxy_url=proxy_url,
+                    runner=runner,
                 )
             )
         else:

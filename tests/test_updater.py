@@ -298,3 +298,27 @@ def test_media_env_and_confirmed_codec_install(tmp_path: Path) -> None:
     rec = install_media_component("mpv", confirmed=True, journal_file=tmp_path / "j.json", runner=fake_runner)
     assert rec["status"] == "verified"
     assert rec["target"] == "system:mpv"
+
+
+def test_local_engine_info_prefers_managed_ytdlp_binary(tmp_path: Path, monkeypatch) -> None:
+    from ytdl import updater
+
+    managed = tmp_path / "bin" / "yt-dlp"
+    managed.parent.mkdir(parents=True, exist_ok=True)
+    managed.write_text("#!/bin/sh\necho 2026.12.31\n", encoding="utf-8")
+    managed.chmod(0o755)
+    monkeypatch.setattr(updater, "managed_ytdlp_path", lambda: managed)
+
+    seen_cmds: list[list[str]] = []
+
+    def fake_runner(cmd: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="2026.12.31\n", stderr="")
+
+    info = updater.get_local_engine_info(
+        plugins_root=tmp_path / "plugins",
+        journal_file=tmp_path / "journal.json",
+        runner=fake_runner,
+    )
+    assert info["engine_version"] == "2026.12.31"
+    assert seen_cmds[0][0] == str(managed)

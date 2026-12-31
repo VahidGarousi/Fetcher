@@ -612,7 +612,13 @@ def download(
         cookies_file=str(cookies) if cookies is not None else None,
     )
     backends = _select_backends(cfg, backend)
-    expanded = expand_urls(urls, start=playlist_start, end=playlist_end)
+    expanded = expand_urls(
+        urls,
+        start=playlist_start,
+        end=playlist_end,
+        cookies_from_browser=cfg.cookies_from_browser,
+        cookies_file=cfg.cookies_file,
+    )
     console = Console(stderr=json_output)
     interactive = (
         not json_output
@@ -840,13 +846,24 @@ def resume(
     ] = None,
 ) -> None:
     """List and interactively resume incomplete downloads."""
-    target_dir = load_config().output_dir if directory is None else directory
+    cfg = load_config()
+    target_dir = cfg.output_dir if directory is None else directory
     items = list_incomplete_states(target_dir)
     if not items:
         typer.echo(f"No incomplete downloads found in {target_dir}.")
         return
-    state_path = pick_incomplete_state(items)
-    result = resume_from_state(state_path)
+    try:
+        state_path = pick_incomplete_state(items)
+    except SelectionCancelled:
+        typer.echo("Cancelled.")
+        return
+    backends = build_backends(cfg.to_registry_config())
+    refresh_fn = (
+        (lambda ref: backends[0].get_stream_url(ref.source_url, ref.format_id))
+        if backends
+        else None
+    )
+    result = resume_from_state(state_path, refresh_fn=refresh_fn)
     typer.echo(f"Resumed {result.target_path} ({result.status}).")
 
 
@@ -935,18 +952,28 @@ def daemon(
     )
     from ytdl.queue_store import QueueStore
 
+    import threading
+
     store = QueueStore(db_path or default_queue_db_path(), recover_inflight=True)
-    service = DaemonService(store)
+    server_ref: list[object] = []
+
+    def _trigger_shutdown() -> None:
+        if server_ref:
+            threading.Thread(target=server_ref[0].shutdown, daemon=True).start()  # type: ignore[attr-defined]
+
+    service = DaemonService(store, on_shutdown=_trigger_shutdown)
     worker = QueueWorker(store)
     worker.start()
+    unix_target: Path | None = None
     if tcp:
         host, port_s = tcp.rsplit(":", 1)
         server = serve_tcp(host.strip(), int(port_s.strip()), service)
         typer.echo(f"ytdl daemon listening on tcp://{host.strip()}:{port_s.strip()}")
     else:
-        target = socket_path or default_socket_path()
-        server = serve_unix(target, service)
-        typer.echo(f"ytdl daemon listening on unix://{target}")
+        unix_target = socket_path or default_socket_path()
+        server = serve_unix(unix_target, service)
+        typer.echo(f"ytdl daemon listening on unix://{unix_target}")
+    server_ref.append(server)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -954,6 +981,8 @@ def daemon(
     finally:
         worker.stop()
         server.server_close()
+        if unix_target is not None:
+            unix_target.unlink(missing_ok=True)
         store.close()
 
 

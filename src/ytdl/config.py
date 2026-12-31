@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 import re
+import threading
 import tomllib
 
 from ytdl.backends.registry import BackendRegistryConfig
@@ -99,7 +100,7 @@ def load_config(path: Path | None = None) -> UserConfig:
     output_dir_raw = raw.get("output_dir")
     mode_raw = str(raw.get("default_output_mode") or defaults.default_output_mode)
     output_mode: OutputMode = (
-        mode_raw if mode_raw in {"merge", "audio_only", "both"} else "merge"  # type: ignore[assignment]
+        mode_raw if mode_raw in {"merge", "audio_only", "both", "audio_copy"} else "merge"  # type: ignore[assignment]
     )
     return UserConfig(
         output_dir=(
@@ -159,7 +160,7 @@ def save_config(config: UserConfig, path: Path | None = None) -> Path:
     if config.cookies_file:
         lines.append(f"cookies_file = {_toml_str(config.cookies_file)}")
     lines.append("")
-    tmp = Path(f"{target}.tmp")
+    tmp = Path(f"{target}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text("\n".join(lines), encoding="utf-8")
     os.replace(tmp, target)
     return target

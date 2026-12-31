@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import re
 import socketserver
 import threading
 import time
@@ -12,7 +15,29 @@ from typing import Any
 
 from ytdl.backends import build_backends
 from ytdl.config import load_config, resolve_download_stem, save_config
-from ytdl.downloader import ResumableDownloader
+from ytdl.downloader import ResumableDownloader, part_path_for, state_path_for
+from ytdl.media import MediaMetadata, SubtitleInput, process_outputs
+from ytdl.models import ResolvedStream
+from ytdl.paths import resolve_paths
+from ytdl.picker import (
+    FormatSelection,
+    OutputMode,
+    describe_selection,
+    rank_audio_formats,
+    rank_video_formats,
+    select_by_preset,
+)
+from ytdl.playlist import expand_playlist_details, expand_playlist_url, is_playlist_url
+from ytdl.post_actions import POWER_ACTIONS, execute_post_action
+from ytdl.queue_store import QueuedJob, QueueStore
+from ytdl.segmented import ALL_CATEGORIES, BandwidthLimiter, classify_category
+from ytdl.subtitles import (
+    SubtitleDownloadError,
+    download_subtitle_track,
+    export_subtitles,
+    merge_dual_language_srt,
+    select_subtitle_tracks,
+)
 from ytdl.updater import (
     check_updates,
     detect_browser_profiles,
@@ -27,34 +52,10 @@ from ytdl.updater import (
     update_engine,
 )
 
-import re
-
 _ALLOWED_BROWSERS = {"", "chrome", "firefox", "chromium", "brave", "edge", "safari", "opera", "vivaldi"}
 _BROWSER_SPEC_RE = re.compile(
     r"^(chrome|firefox|chromium|brave|edge|safari|opera|vivaldi)(\+[a-z0-9]+)?(:[A-Za-z0-9 ._-]+)?$",
     re.IGNORECASE,
-)
-from ytdl.media import MediaMetadata, SubtitleInput, process_outputs
-from ytdl.models import ResolvedStream
-from ytdl.paths import resolve_paths
-from ytdl.picker import (
-    FormatSelection,
-    OutputMode,
-    describe_selection,
-    rank_audio_formats,
-    rank_video_formats,
-    select_by_preset,
-)
-from ytdl.playlist import expand_playlist_details, expand_playlist_url, is_playlist_url
-from ytdl.post_actions import execute_post_action
-from ytdl.queue_store import QueuedJob, QueueStore
-from ytdl.segmented import ALL_CATEGORIES, classify_category
-from ytdl.subtitles import (
-    SubtitleDownloadError,
-    download_subtitle_track,
-    export_subtitles,
-    merge_dual_language_srt,
-    select_subtitle_tracks,
 )
 
 
@@ -72,9 +73,15 @@ def default_queue_db_path() -> Path:
 class DaemonService:
     """Dispatches NDJSON RPC methods against a persistent ``QueueStore``."""
 
-    def __init__(self, store: QueueStore) -> None:
+    def __init__(
+        self,
+        store: QueueStore,
+        *,
+        on_shutdown: Callable[[], None] | None = None,
+    ) -> None:
         self.store = store
         self._stop_event = threading.Event()
+        self._on_shutdown = on_shutdown
 
     @property
     def should_stop(self) -> bool:
@@ -197,7 +204,10 @@ class DaemonService:
             if profile not in {"quality", "compatibility"}:
                 profile = "compatibility"
             cfg = load_config()
-            backend = build_backends(cfg.to_registry_config())[0]
+            settings = self.store.get_settings()
+            proxy_url = str(settings.get("proxy_url") or "").strip() or None
+            reg_cfg = replace(cfg.to_registry_config(), proxy_url=proxy_url)
+            backend = build_backends(reg_cfg)[0]
             info = backend.resolve(url)
             summary = None
             try:
@@ -266,6 +276,7 @@ class DaemonService:
                     {"lang": t.lang, "name": t.name, "is_auto": t.is_auto}
                     for t in (*info.subtitles, *info.automatic_captions)
                 ],
+                "chapters_count": len(info.chapters),
                 "chapters": [
                     {"start_seconds": c.start_seconds, "end_seconds": c.end_seconds, "title": c.title}
                     for c in info.chapters
@@ -278,10 +289,13 @@ class DaemonService:
                 raise ValueError("url is required")
             if is_playlist_url(url):
                 cfg = load_config()
+                settings = self.store.get_settings()
+                proxy_url = str(settings.get("proxy_url") or "").strip() or None
                 return expand_playlist_details(
                     url,
                     cookies_from_browser=cfg.cookies_from_browser,
                     cookies_file=cfg.cookies_file,
+                    proxy_url=proxy_url,
                 )
             return {
                 "title": "",
@@ -384,6 +398,8 @@ class DaemonService:
 
         if method == "shutdown_daemon":
             self._stop_event.set()
+            if self._on_shutdown is not None:
+                self._on_shutdown()
             return {"stopping": True}
 
         raise ValueError(f"Unknown method: {method!r}")
@@ -474,14 +490,40 @@ def _resolve_job_selection(info: Any, job: QueuedJob) -> FormatSelection:
     )
 
 
+def _track_already_complete(path: Path) -> bool:
+    """Return True if a downloaded stream file finished on disk in an earlier run."""
+    return (
+        path.is_file()
+        and path.stat().st_size > 0
+        and not part_path_for(path).exists()
+        and not state_path_for(path).exists()
+    )
+
+
 class QueueWorker:
     """Background worker executing queued jobs from ``QueueStore``."""
 
-    def __init__(self, store: QueueStore, *, poll_interval: float = 0.5) -> None:
+    def __init__(
+        self,
+        store: QueueStore,
+        *,
+        poll_interval: float = 0.5,
+        backends_factory: Callable[[Any], list[Any]] | None = None,
+        downloader_factory: Callable[..., ResumableDownloader] | None = None,
+        post_action_runner: Callable[..., bool] | None = None,
+    ) -> None:
         self.store = store
         self.poll_interval = poll_interval
+        self._backends_factory = backends_factory or build_backends
+        self._downloader_factory = downloader_factory or (
+            lambda **kwargs: ResumableDownloader(**kwargs)
+        )
+        self._post_action_runner = post_action_runner or execute_post_action
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._batch_ran = False
+        self._batch_had_failures = False
+        self._batch_interrupted = False
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -498,23 +540,54 @@ class QueueWorker:
         cur = self.store.get_job(job_id)
         return cur is None or cur.status in {"paused", "cancelled"} or self._stop.is_set()
 
+    def _run_queue_post_action(self) -> None:
+        if self._stop.is_set() or self._batch_interrupted:
+            return
+        settings = self.store.get_settings()
+        action = str(settings.get("post_action") or "notify")
+        if action not in POWER_ACTIONS:
+            return
+        only_if_ok = bool(settings.get("post_action_only_if_all_succeeded", True))
+        self._post_action_runner(
+            action,
+            has_failures=self._batch_had_failures,
+            only_if_all_succeeded=only_if_ok,
+            cancel_check=self._stop.is_set,
+        )
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             queued = self.store.list_jobs(status="queued")
             if not queued:
+                if self._batch_ran:
+                    self._run_queue_post_action()
+                    self._batch_ran = False
+                    self._batch_had_failures = False
+                    self._batch_interrupted = False
                 self._stop.wait(self.poll_interval)
                 continue
+            self._batch_ran = True
             job = queued[-1]  # FIFO: list_jobs is newest-first
-            self._run_job(job)
+            outcome = self._run_job(job)
+            if outcome == "failed":
+                self._batch_had_failures = True
+            elif outcome == "interrupted":
+                self._batch_interrupted = True
 
-    def _run_job(self, job: QueuedJob) -> None:
+    def _run_job(self, job: QueuedJob) -> str:
         try:
-            self.store.update_job(job.job_id, status="resolving", error=None)
+            self.store.update_job(job.job_id, status="resolving", speed_bps=0.0, error=None)
             cfg = load_config()
-            backend = build_backends(cfg.to_registry_config())[0]
+            settings = self.store.get_settings()
+            proxy_url = str(settings.get("proxy_url") or "").strip() or None
+            speed_limit_bps = float(settings.get("speed_limit_bps") or 0.0)
+            limiter = BandwidthLimiter(speed_limit_bps)
+
+            reg_cfg = replace(cfg.to_registry_config(), proxy_url=proxy_url)
+            backend = self._backends_factory(reg_cfg)[0]
             info = backend.resolve(job.url)
             if self._is_interrupted(job.job_id):
-                return
+                return "interrupted"
             selection = _resolve_job_selection(info, job)
             stem = resolve_download_stem(Path(job.output_dir), cfg.filename_template, info)
             est_total = selection.estimated_size_bytes
@@ -527,21 +600,51 @@ class QueueWorker:
                 total_bytes=est_total,
             )
 
-            downloader = ResumableDownloader()
+            downloader = self._downloader_factory(proxy_url=proxy_url, limiter=limiter)
             downloaded_so_far = 0
             last_report = time.monotonic()
+            last_bytes = 0
+            last_rate_check = last_report
+            ema_speed = 0.0
 
             def _make_cb(base: int) -> Any:
+                nonlocal last_report, last_bytes
+                last_report = time.monotonic()
+                last_bytes = base
+
                 def _cb(cur: int, total: int | None) -> None:
-                    nonlocal last_report
+                    nonlocal last_report, last_bytes, last_rate_check, ema_speed
                     now = time.monotonic()
-                    if now - last_report < 0.25 and (total is None or cur < total):
+                    total_done = base + cur
+                    dt = now - last_report
+                    if dt < 0.25 and (total is None or cur < total):
                         return
+                    if dt > 0:
+                        inst_speed = max(0.0, (total_done - last_bytes) / dt)
+                        ema_speed = (
+                            inst_speed
+                            if ema_speed <= 0.0
+                            else (0.35 * inst_speed + 0.65 * ema_speed)
+                        )
                     last_report = now
+                    last_bytes = total_done
+                    if now - last_rate_check >= 1.0:
+                        last_rate_check = now
+                        latest_limit = float(
+                            self.store.get_settings().get("speed_limit_bps") or 0.0
+                        )
+                        if latest_limit != limiter.bytes_per_sec:
+                            limiter.set_rate(latest_limit)
+                    reported_total = est_total
+                    if total is not None and (
+                        reported_total is None or total_done > reported_total
+                    ):
+                        reported_total = max(base + total, total_done)
                     self.store.update_job(
                         job.job_id,
-                        downloaded_bytes=base + cur,
-                        total_bytes=est_total or total,
+                        downloaded_bytes=total_done,
+                        total_bytes=reported_total,
+                        speed_bps=round(ema_speed, 1),
                     )
 
                 return _cb
@@ -552,50 +655,62 @@ class QueueWorker:
 
             if selection.video is not None:
                 video_path = Path(f"{stem}.video.{selection.video.ext}")
-                res = downloader.download(
-                    url=selection.video.url,
-                    target_path=video_path,
-                    stream_ref=selection.video.to_stream_ref(info.url),
-                    headers=dict(selection.video.http_headers),
-                    refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
-                    progress_cb=_make_cb(downloaded_so_far),
-                    should_stop=lambda: self._is_interrupted(job.job_id),
-                )
-                if res.status == "paused" or self._is_interrupted(job.job_id):
-                    return
-                downloaded_so_far += res.bytes_downloaded
+                if _track_already_complete(video_path):
+                    downloaded_so_far += video_path.stat().st_size
+                    self.store.update_job(job.job_id, downloaded_bytes=downloaded_so_far)
+                else:
+                    res = downloader.download(
+                        url=selection.video.url,
+                        target_path=video_path,
+                        stream_ref=selection.video.to_stream_ref(info.url),
+                        headers=dict(selection.video.http_headers),
+                        refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
+                        progress_cb=_make_cb(downloaded_so_far),
+                        should_stop=lambda: self._is_interrupted(job.job_id),
+                    )
+                    if res.status == "paused" or self._is_interrupted(job.job_id):
+                        return "interrupted"
+                    downloaded_so_far += res.bytes_downloaded
 
             if selection.audio is not None:
                 audio_path = Path(f"{stem}.audio.{selection.audio.ext}")
-                res = downloader.download(
-                    url=selection.audio.url,
-                    target_path=audio_path,
-                    stream_ref=selection.audio.to_stream_ref(info.url),
-                    headers=dict(selection.audio.http_headers),
-                    refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
-                    progress_cb=_make_cb(downloaded_so_far),
-                    should_stop=lambda: self._is_interrupted(job.job_id),
-                )
-                if res.status == "paused" or self._is_interrupted(job.job_id):
-                    return
-                downloaded_so_far += res.bytes_downloaded
+                if _track_already_complete(audio_path):
+                    downloaded_so_far += audio_path.stat().st_size
+                    self.store.update_job(job.job_id, downloaded_bytes=downloaded_so_far)
+                else:
+                    res = downloader.download(
+                        url=selection.audio.url,
+                        target_path=audio_path,
+                        stream_ref=selection.audio.to_stream_ref(info.url),
+                        headers=dict(selection.audio.http_headers),
+                        refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
+                        progress_cb=_make_cb(downloaded_so_far),
+                        should_stop=lambda: self._is_interrupted(job.job_id),
+                    )
+                    if res.status == "paused" or self._is_interrupted(job.job_id):
+                        return "interrupted"
+                    downloaded_so_far += res.bytes_downloaded
 
             if selection.progressive is not None:
                 progressive_path = Path(f"{stem}.{selection.progressive.ext}")
-                res = downloader.download(
-                    url=selection.progressive.url,
-                    target_path=progressive_path,
-                    stream_ref=selection.progressive.to_stream_ref(info.url),
-                    headers=dict(selection.progressive.http_headers),
-                    refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
-                    progress_cb=_make_cb(downloaded_so_far),
-                    should_stop=lambda: self._is_interrupted(job.job_id),
-                )
-                if res.status == "paused" or self._is_interrupted(job.job_id):
-                    return
-                downloaded_so_far += res.bytes_downloaded
+                if _track_already_complete(progressive_path):
+                    downloaded_so_far += progressive_path.stat().st_size
+                    self.store.update_job(job.job_id, downloaded_bytes=downloaded_so_far)
+                else:
+                    res = downloader.download(
+                        url=selection.progressive.url,
+                        target_path=progressive_path,
+                        stream_ref=selection.progressive.to_stream_ref(info.url),
+                        headers=dict(selection.progressive.http_headers),
+                        refresh_fn=lambda ref: backend.get_stream_url(info.url, ref.format_id),
+                        progress_cb=_make_cb(downloaded_so_far),
+                        should_stop=lambda: self._is_interrupted(job.job_id),
+                    )
+                    if res.status == "paused" or self._is_interrupted(job.job_id):
+                        return "interrupted"
+                    downloaded_so_far += res.bytes_downloaded
 
-            self.store.update_job(job.job_id, status="merging")
+            self.store.update_job(job.job_id, status="merging", speed_bps=0.0)
             sub_paths: list[Path] = []
             embedded_subs: list[SubtitleInput] = []
             if job.sub_langs and (job.dual_subs or job.embed_subs or job.sub_format):
@@ -603,7 +718,7 @@ class QueueWorker:
                 fetched_cues: list[tuple[str, list]] = []
                 for idx, sel in enumerate(selected_tracks):
                     try:
-                        cues = download_subtitle_track(sel)
+                        cues = download_subtitle_track(sel, proxy_url=proxy_url)
                     except SubtitleDownloadError:
                         continue
                     fetched_cues.append((sel.track.lang, cues))
@@ -647,10 +762,13 @@ class QueueWorker:
             )
             if info.video_id:
                 self.store.mark_archived(info.video_id, title=info.title, source_url=info.url)
-            settings = self.store.get_settings()
-            action = str(settings.get("post_action") or "notify")
+            latest_settings = self.store.get_settings()
+            action = str(latest_settings.get("post_action") or "notify")
             if action == "notify":
-                execute_post_action("notify", title="ytdl", body=f"Completed: {info.title}")
+                self._post_action_runner("notify", title="ytdl", body=f"Completed: {info.title}")
+            return "completed"
         except Exception as exc:
             if not self._is_interrupted(job.job_id):
                 self.store.update_job(job.job_id, status="failed", speed_bps=0.0, error=str(exc))
+                return "failed"
+            return "interrupted"

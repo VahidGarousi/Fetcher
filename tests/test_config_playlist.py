@@ -186,3 +186,43 @@ def test_cli_download_json_mode(monkeypatch, tmp_path: Path) -> None:
     assert len(payload) == 1
     assert payload[0]["ok"] is True
     assert payload[0]["backend"] == "yt-dlp"
+
+
+def test_config_roundtrip_preserves_audio_copy_output_mode(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    save_config(UserConfig(output_dir=tmp_path, default_output_mode="audio_copy"), cfg_path)
+    loaded = load_config(cfg_path)
+    assert loaded.default_output_mode == "audio_copy"
+
+
+def test_expand_playlist_url_forwards_cookies_proxy_and_skips_deleted() -> None:
+    seen_cmds: list[list[str]] = []
+    payload = {
+        "entries": [
+            {"id": "1", "url": "vid1", "title": "Good Video"},
+            {"id": "2", "url": "vid2", "title": "[Deleted video]"},
+            {"id": "3", "url": "vid3", "title": "[Private video]"},
+            {"id": "4", "url": "vid4", "title": "Second Good"},
+        ]
+    }
+
+    def fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout=json.dumps(payload), stderr=""
+        )
+
+    urls = expand_playlist_url(
+        "https://www.youtube.com/playlist?list=PL123",
+        cookies_from_browser="firefox",
+        proxy_url="socks5h://127.0.0.1:10808",
+        runner=fake_runner,
+    )
+    assert urls == [
+        "https://www.youtube.com/watch?v=vid1",
+        "https://www.youtube.com/watch?v=vid4",
+    ]
+    assert "--cookies-from-browser" in seen_cmds[0]
+    assert "firefox" in seen_cmds[0]
+    assert "--proxy" in seen_cmds[0]
+    assert "socks5h://127.0.0.1:10808" in seen_cmds[0]

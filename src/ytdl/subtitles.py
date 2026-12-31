@@ -105,6 +105,7 @@ def select_subtitle_tracks(
     auto = {t.lang.lower(): t for t in info.automatic_captions}
     selected: list[SelectedTrack] = []
     missing: list[str] = []
+    seen_tracks: set[tuple[str, bool]] = set()
 
     for requested in languages:
         key = requested.strip().lower()
@@ -127,6 +128,10 @@ def select_subtitle_tracks(
         if variant is None:
             missing.append(requested.strip())
             continue
+        track_key = (track.lang.lower(), track.is_auto)
+        if track_key in seen_tracks:
+            continue
+        seen_tracks.add(track_key)
         selected.append(SelectedTrack(track=track, variant=variant))
 
     return selected, missing
@@ -368,11 +373,19 @@ def download_subtitle_track(
     selected: SelectedTrack,
     *,
     timeout: float = 20.0,
+    proxy_url: str | None = None,
     client: httpx.Client | None = None,
 ) -> list[SubtitleCue]:
     """Fetch and parse a selected subtitle variant via HTTP."""
     owns_client = client is None
-    http = httpx.Client(follow_redirects=True, timeout=timeout) if owns_client else client
+    if owns_client:
+        kwargs: dict[str, object] = {"follow_redirects": True, "timeout": timeout}
+        cleaned_proxy = proxy_url.strip() if proxy_url else None
+        if cleaned_proxy:
+            kwargs["proxy"] = cleaned_proxy
+        http = httpx.Client(**kwargs)  # type: ignore[arg-type]
+    else:
+        http = client
     assert http is not None
     try:
         response = http.get(selected.variant.url)

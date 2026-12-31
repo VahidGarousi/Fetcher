@@ -25,12 +25,14 @@ class CobaltBackend:
         timeout: float = 8.0,
         video_quality: str = "1080",
         audio_format: str = "mp3",
+        proxy_url: str | None = None,
         client: httpx.Client | None = None,
     ) -> None:
         self.instance_url = instance_url.rstrip("/")
         self.timeout = timeout
         self.video_quality = video_quality
         self.audio_format = audio_format
+        self.proxy_url = proxy_url.strip() if proxy_url else None
         self._client = client
         self.name = f"cobalt:{self.instance_url}"
 
@@ -50,6 +52,7 @@ class CobaltBackend:
             client=self._client,
             json_body=body,
             headers={"Accept": "application/json", "Content-Type": "application/json"},
+            proxy_url=self.proxy_url,
         )
         status = str(payload.get("status") or "")
         if status == "error":
