@@ -4,7 +4,7 @@ A calm, fast, open-source YouTube & media downloader for **Linux (Omarchy, Ubunt
 
 ## Downloads
 
-Pick the package for your device from the **Assets** section below (or visit the [Download Page](https://vahidgarousi.github.io/downloader/)):
+Pick the package for your device from the **Assets** section below (or visit the [Download Page](https://vahidgarousi.github.io/Fetcher/)):
 
 | Platform | File | Install |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Pick the package for your device from the **Assets** section below (or visit the
 | **Omarchy / Arch / Other Linux** | `Fetchly-linux-x86_64.tar.gz` | `tar -xzf Fetchly-linux-x86_64.tar.gz && ./Fetchly/bin/Fetchly` |
 | **macOS** | `Fetchly-1.0.0.dmg` | Open `.dmg` and drag **Fetchly** to **Applications** |
 | **Android (companion)** | `androidApp-debug.apk` | Enable unknown apps, install APK, set PC daemon address in Settings |
-| **CLI (`fetchly` / `ytdl`)** | Python package | `uv tool install git+https://github.com/VahidGarousi/downloader.git` |
+| **CLI (`fetchly` / `ytdl`)** | Python package | `uv tool install git+https://github.com/VahidGarousi/Fetcher.git` |
 
 ## Highlights in v1.0.0
 

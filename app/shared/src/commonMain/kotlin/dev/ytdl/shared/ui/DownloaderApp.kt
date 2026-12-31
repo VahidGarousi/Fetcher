@@ -2929,7 +2929,7 @@ private fun UpdatesDialog(
                             if (status.appUpdateAvailable && status.appLatest != null) {
                                 "Fetchly v${status.appLatest} is ready to download from GitHub."
                             } else {
-                                "Checks VahidGarousi/downloader GitHub Releases."
+                                "Checks VahidGarousi/Fetcher GitHub Releases."
                             }
                         },
                         isLoading = state.isCheckingUpdates && prefs.checkApp,
