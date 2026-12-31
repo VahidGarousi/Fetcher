@@ -90,7 +90,7 @@ class TcpDaemonEngine(
     }
 
     private fun parseUpdateStatus(obj: JSONObject): UpdateStatus = UpdateStatus(
-        appVersion = obj.optString("app_version", "1.0.0"),
+        appVersion = obj.optString("app_version", "1.1.0"),
         appLatest = obj.optString("app_latest").takeIf { it.isNotBlank() && it != "null" },
         appUpdateAvailable = obj.optBoolean("app_update_available", false),
         appReleaseUrl = obj.optString("app_release_url", "https://github.com/VahidGarousi/Fetcher/releases"),

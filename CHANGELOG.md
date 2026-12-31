@@ -5,6 +5,20 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-31
+
+### Added
+- **Windows desktop support & installers:** Desktop app connects to the local Python daemon over loopback TCP (`127.0.0.1:47890`) on Windows, auto-detects `ytdl.exe`/`fetchly.exe`, and stores preferences/crash logs under `%APPDATA%\Fetchly\` and `%LOCALAPPDATA%\Fetchly\`. Added `TargetFormat.Msi`, `TargetFormat.Exe`, and a `windows-latest` CI job building `.exe`, `.msi`, and portable `Fetchly-windows-x86_64.zip`.
+- **SOCKS5 proxy support & retry resilience (#39):** Added `httpx[socks]` support, transient retry backoff, range-ignore safety, live speed reporting in daemon, and clean shutdown wiring.
+
+### Fixed
+- Guarded `socketserver.UnixStreamServer` and POSIX `os.chmod` in `src/ytdl/daemon.py`, and defaulted `ytdl daemon` to `--tcp 127.0.0.1:47890` on Windows.
+- Fixed Android `TcpDaemonEngine` reading `chaptersCount` from the `chapters` JSON array.
+- Updated repository URLs from `VahidGarousi/downloader` to `VahidGarousi/Fetcher` (#38).
+
+### Changed
+- Bumped Fetchly desktop, Android (`versionCode = 4`), and updater versions to **`1.1.0`**.
+
 ## [1.0.0] - 2026-12-31
 
 ### Added
