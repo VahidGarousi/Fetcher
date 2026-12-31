@@ -21,6 +21,67 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.channels.FileLock
+
+private var singleInstanceLock: FileLock? = null
+private var singleInstanceFile: RandomAccessFile? = null
+
+private fun stateBaseDir(): File {
+    if (UnixSocketEngine.isWindows()) {
+        val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
+            ?: File(System.getProperty("user.home"), "AppData/Local").absolutePath
+        return File(localAppData, "Fetchly")
+    }
+    val xdg = System.getenv("XDG_STATE_HOME")?.takeIf { it.isNotBlank() }
+        ?: File(System.getProperty("user.home"), ".local/state").absolutePath
+    return File(xdg, "fetchly")
+}
+
+private fun acquireSingleInstanceLock(): Boolean = runCatching {
+    val lockFile = File(stateBaseDir().apply { mkdirs() }, "app.lock")
+    val raf = RandomAccessFile(lockFile, "rw")
+    val lock = raf.channel.tryLock()
+    if (lock == null) {
+        raf.close()
+        false
+    } else {
+        singleInstanceFile = raf
+        singleInstanceLock = lock
+        Runtime.getRuntime().addShutdownHook(Thread {
+            runCatching { singleInstanceLock?.release() }
+            runCatching { singleInstanceFile?.close() }
+        })
+        true
+    }
+}.getOrDefault(true)
+
+private fun focusExistingWindow() {
+    if (UnixSocketEngine.isWindows()) return
+    runCatching {
+        val hasHyprctl = ProcessBuilder("which", "hyprctl")
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+            .waitFor() == 0
+        if (hasHyprctl) {
+            val ok = ProcessBuilder(
+                "hyprctl", "dispatch", "hl.dsp.focus({ window = \"class:dev-ytdl-desktop-MainKt\" })",
+            )
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+                .waitFor() == 0
+            if (!ok) {
+                ProcessBuilder("hyprctl", "dispatch", "focuswindow", "class:dev-ytdl-desktop-MainKt")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                    .waitFor()
+            }
+        }
+    }
+}
 
 private fun crashFile(): File {
     if (UnixSocketEngine.isWindows()) {
@@ -36,6 +97,11 @@ fun main(args: Array<String>) {
     // Safety guard: never open a GUI window if accidentally invoked with daemon CLI args.
     if (args.any { it == "daemon" || it == "--tcp" }) {
         System.err.println("Fetchly GUI cannot be started as a daemon. Install the Python CLI (`ytdl`) instead.")
+        return
+    }
+    // Single-instance guard: focus the existing window instead of opening duplicate apps.
+    if (!acquireSingleInstanceLock()) {
+        focusExistingWindow()
         return
     }
     val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
