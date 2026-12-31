@@ -39,10 +39,12 @@ compose.desktop {
                 packageName = "fetchly"
                 menuGroup = "Network"
                 shortcut = true
+                iconFile.set(project.file("src/desktopMain/resources/fetchly.png"))
             }
             macOS {
                 bundleID = "dev.fetchly.app"
                 dockName = "Fetchly"
+                iconFile.set(project.file("src/desktopMain/resources/fetchly.icns"))
             }
             windows {
                 menuGroup = "Fetchly"
@@ -50,6 +52,7 @@ compose.desktop {
                 dirChooser = true
                 perUserInstall = true
                 upgradeUuid = "58edc595-ddbe-4e80-8878-8d9d18a629a7"
+                iconFile.set(project.file("src/desktopMain/resources/fetchly.ico"))
             }
         }
     }

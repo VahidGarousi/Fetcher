@@ -31,7 +31,11 @@ val hasReleaseSigning = listOf(
 
 android {
     namespace = "dev.ytdl.android"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "dev.ytdl.app"

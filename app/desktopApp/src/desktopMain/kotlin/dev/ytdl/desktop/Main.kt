@@ -121,12 +121,15 @@ private fun crashFile(): File {
 }
 
 private fun loadTrayPainter(): Painter {
-    val bundled = runCatching {
-        val stream = Thread.currentThread().contextClassLoader.getResourceAsStream("fetchly-tray.png")
-            ?: return@runCatching null
-        stream.use { ImageIO.read(it) }?.toComposeImageBitmap()?.let(::BitmapPainter)
-    }.getOrNull()
-    if (bundled != null) return bundled
+    for (res in listOf("fetchly-tray.png", "fetchly.png")) {
+        val bundled = runCatching {
+            val stream = LinuxTrayBridge::class.java.classLoader?.getResourceAsStream(res)
+                ?: Thread.currentThread().contextClassLoader?.getResourceAsStream(res)
+                ?: return@runCatching null
+            stream.use { ImageIO.read(it) }?.toComposeImageBitmap()?.let(::BitmapPainter)
+        }.getOrNull()
+        if (bundled != null) return bundled
+    }
     return object : Painter() {
         override val intrinsicSize: Size = Size(64f, 64f)
         override fun DrawScope.onDraw() {
@@ -353,6 +356,7 @@ fun main(args: Array<String>) {
 
         Window(
             visible = isWindowVisible,
+            icon = trayPainter,
             onCloseRequest = {
                 if (showTray) {
                     isWindowVisible = false

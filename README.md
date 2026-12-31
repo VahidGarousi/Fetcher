@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/fetchly-icon.svg" alt="Fetchly" width="88" height="88" />
+</p>
+
 # Fetchly
 
 [![CI](https://github.com/VahidGarousi/Fetchly/actions/workflows/ci.yml/badge.svg)](https://github.com/VahidGarousi/Fetchly/actions/workflows/ci.yml)

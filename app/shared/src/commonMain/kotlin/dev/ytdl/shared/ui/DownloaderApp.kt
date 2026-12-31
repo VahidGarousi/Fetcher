@@ -52,8 +52,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -92,6 +99,53 @@ import dev.ytdl.shared.theme.DownloaderPalette
 import dev.ytdl.shared.theme.DownloaderTheme
 import dev.ytdl.shared.theme.fetchlyPalette
 import dev.ytdl.shared.theme.vazirmatnFontFamily
+
+@Composable
+private fun FetchlyLogoMark(sizeDp: androidx.compose.ui.unit.Dp) {
+    Canvas(modifier = Modifier.size(sizeDp)) {
+        val w = size.width
+        val h = size.height
+        val corner = CornerRadius(w * 0.27f, h * 0.27f)
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF4F46E5),
+                    Color(0xFF6D28D9),
+                    Color(0xFF0284C7),
+                ),
+            ),
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.24f),
+            cornerRadius = corner,
+            style = Stroke(width = w * 0.03f),
+        )
+        val arrowPath = Path().apply {
+            moveTo(w * 0.50f, h * 0.24f)
+            lineTo(w * 0.50f, h * 0.58f)
+            moveTo(w * 0.34f, h * 0.43f)
+            lineTo(w * 0.50f, h * 0.59f)
+            lineTo(w * 0.66f, h * 0.43f)
+        }
+        drawPath(
+            path = arrowPath,
+            color = Color.White,
+            style = Stroke(width = w * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        val trayPath = Path().apply {
+            moveTo(w * 0.27f, h * 0.66f)
+            cubicTo(w * 0.27f, h * 0.74f, w * 0.33f, h * 0.77f, w * 0.40f, h * 0.77f)
+            lineTo(w * 0.60f, h * 0.77f)
+            cubicTo(w * 0.67f, h * 0.77f, w * 0.73f, h * 0.74f, w * 0.73f, h * 0.66f)
+        }
+        drawPath(
+            path = trayPath,
+            color = Color(0xFFE0F2FE),
+            style = Stroke(width = w * 0.088f, cap = StrokeCap.Round),
+        )
+    }
+}
 
 @Composable
 fun DownloaderApp(
@@ -282,15 +336,7 @@ private fun Sidebar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.padding(horizontal = 6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("↓", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
+            FetchlyLogoMark(sizeDp = 36.dp)
             Column {
                 Text(strings.appTitle, color = palette.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Row(
@@ -564,15 +610,7 @@ private fun MobileHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(palette.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("↓", color = palette.onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
+            FetchlyLogoMark(sizeDp = 32.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(strings.appTitle, color = palette.foreground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(

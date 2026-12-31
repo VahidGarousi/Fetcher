@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Full-bleed flat square version for Android adaptive icon background & legacy masks -->
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="52%" stop-color="#6D28D9"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <radialGradient id="hi" cx="25%" cy="18%" r="70%">
+      <stop offset="0%" stop-color="#A5B4FC" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#A5B4FC" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect width="512" height="512" fill="url(#hi)"/>
+  <path d="M256 150 L256 286 M194 228 L256 290 L318 228"
+        fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M168 320 C168 344 186 358 212 358 L300 358 C326 358 344 344 344 320"
+        fill="none" stroke="#E0F2FE" stroke-width="32" stroke-linecap="round"/>
+</svg>
