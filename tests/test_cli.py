@@ -181,3 +181,52 @@ def test_download_rejects_invalid_sub_format() -> None:
     )
     assert result.exit_code == 2
     assert "srt" in result.output
+
+
+def test_resume_passes_refresh_fn_and_handles_cancel(monkeypatch, tmp_path) -> None:
+    from ytdl.downloader import DownloadResult, DownloadState
+    from ytdl.models import ResolvedStream, StreamRef
+    from ytdl.picker import SelectionCancelled
+
+    state_file = tmp_path / "clip.mp4.ytdl.json"
+    fake_state = DownloadState(
+        target_path=tmp_path / "clip.mp4",
+        part_path=tmp_path / "clip.mp4.part",
+        stream_ref=StreamRef(
+            source_url="https://youtu.be/abc",
+            format_id="137",
+            backend_name="yt-dlp",
+            ext="mp4",
+            kind="video",
+        ),
+        current_url="https://cdn.example/old",
+    )
+
+    monkeypatch.setattr(cli, "list_incomplete_states", lambda _: [(state_file, fake_state)])
+
+    # Cancelling selection should exit cleanly without traceback.
+    monkeypatch.setattr(cli, "pick_incomplete_state", lambda _: (_ for _ in ()).throw(SelectionCancelled()))
+    cancelled = runner.invoke(cli.app, ["resume", "--dir", str(tmp_path)])
+    assert cancelled.exit_code == 0
+    assert "Cancelled" in cancelled.stdout
+
+    # Confirming selection must wire refresh_fn to resume_from_state.
+    monkeypatch.setattr(cli, "pick_incomplete_state", lambda _: state_file)
+    captured_refresh: list[object] = []
+
+    def fake_resume(path, *, refresh_fn=None, **kwargs):
+        captured_refresh.append(refresh_fn)
+        return DownloadResult(
+            target_path=tmp_path / "clip.mp4",
+            bytes_downloaded=100,
+            total_size=100,
+            resumed_from=50,
+            refreshed_url=True,
+            restarted_from_zero=False,
+            status="completed",
+        )
+
+    monkeypatch.setattr(cli, "resume_from_state", fake_resume)
+    resumed = runner.invoke(cli.app, ["resume", "--dir", str(tmp_path)])
+    assert resumed.exit_code == 0
+    assert len(captured_refresh) == 1 and callable(captured_refresh[0])

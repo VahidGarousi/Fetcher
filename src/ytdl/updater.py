@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from typing import Any, Callable
 import uuid
 import zipfile
@@ -213,7 +214,7 @@ def diagnose_error(message: str) -> dict[str, Any]:
 
 def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.parent / f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     raw = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
@@ -247,11 +248,12 @@ def record_receipt(receipt: dict[str, Any], path: Path | None = None) -> dict[st
 
 
 def get_ytdlp_version(
-    *, executable: str = "yt-dlp", runner: RunnerFn | None = None
+    *, executable: str | None = None, runner: RunnerFn | None = None
 ) -> str | None:
     exec_fn = _default_runner if runner is None else runner
+    resolved_exec = resolve_ytdlp_executable() if executable is None else executable
     try:
-        proc = exec_fn([executable, "--version"], 10.0)
+        proc = exec_fn([resolved_exec, "--version"], 10.0)
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
@@ -280,15 +282,16 @@ def get_local_engine_info(
     cookies_from_browser: str | None = None,
     plugins_root: Path | None = None,
     journal_file: Path | None = None,
-    executable: str = "yt-dlp",
+    executable: str | None = None,
     runner: RunnerFn | None = None,
 ) -> dict[str, Any]:
     """Return fast local-only version, keyring, plugin, and receipt status."""
     journal = load_journal(journal_file)
     receipts = journal.get("receipts") or []
+    resolved_exec = resolve_ytdlp_executable() if executable is None else executable
     return {
         "app_version": APP_VERSION,
-        "engine_version": get_ytdlp_version(executable=executable, runner=runner),
+        "engine_version": get_ytdlp_version(executable=resolved_exec, runner=runner),
         "cookies_from_browser": cookies_from_browser or "",
         "keyring_backend": detect_keyring_backend(),
         "pack_verification": "ed25519+sha256",
@@ -670,17 +673,18 @@ def run_updates(
 
 def update_engine(
     *,
-    executable: str = "yt-dlp",
+    executable: str | None = None,
     journal_file: Path | None = None,
     runner: RunnerFn | None = None,
 ) -> dict[str, Any]:
     """Run a journaled ``yt-dlp -U`` upgrade with pre/post version verification."""
     exec_fn = _default_runner if runner is None else runner
+    resolved_exec = resolve_ytdlp_executable() if executable is None else executable
     op_id = str(uuid.uuid4())
-    previous = get_ytdlp_version(executable=executable, runner=exec_fn)
+    previous = get_ytdlp_version(executable=resolved_exec, runner=exec_fn)
 
     try:
-        proc = exec_fn([executable, "-U"], 120.0)
+        proc = exec_fn([resolved_exec, "-U"], 120.0)
     except (OSError, subprocess.SubprocessError) as exc:
         return record_receipt(
             {
@@ -689,14 +693,14 @@ def update_engine(
                 "status": "failed",
                 "previous_version": previous,
                 "new_version": previous,
-                "message": f"Couldn't launch {executable} -U: {exc}",
+                "message": f"Couldn't launch {resolved_exec} -U: {exc}",
                 "completed_at": _utc_now(),
             },
             journal_file,
         )
 
     combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-    after = get_ytdlp_version(executable=executable, runner=exec_fn)
+    after = get_ytdlp_version(executable=resolved_exec, runner=exec_fn)
     lowered = combined.lower()
 
     if proc.returncode != 0:
