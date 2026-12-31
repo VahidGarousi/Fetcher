@@ -969,7 +969,7 @@ def sign_engine_pack(
     return Path(output_path)
 
 
-_ALLOWED_MEDIA_COMPONENTS = ("mpv", "ffmpeg", "dav1d", "secretstorage")
+_ALLOWED_MEDIA_COMPONENTS = ("mpv", "ffmpeg", "dav1d", "secretstorage", "gallery-dl")
 
 
 def _python_has_secretstorage() -> bool:

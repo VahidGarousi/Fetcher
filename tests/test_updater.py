@@ -299,6 +299,10 @@ def test_media_env_and_confirmed_codec_install(tmp_path: Path) -> None:
     assert rec["status"] == "verified"
     assert rec["target"] == "system:mpv"
 
+    ig_rec = install_media_component("gallery-dl", confirmed=True, journal_file=tmp_path / "j.json", runner=fake_runner)
+    assert ig_rec["status"] == "verified"
+    assert ig_rec["target"] == "system:gallery-dl"
+
 
 def test_local_engine_info_prefers_managed_ytdlp_binary(tmp_path: Path, monkeypatch) -> None:
     from ytdl import updater

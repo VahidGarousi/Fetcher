@@ -3129,38 +3129,84 @@ private fun UpdatesDialog(
                         Spacer(Modifier.height(4.dp))
                         SectionMicroLabel(strings.codecsSection, palette)
                         state.mediaEnv.components.forEach { comp ->
-                            Row(
+                            val isInstallingThis = state.isInstallingCodec && state.installingCodecId == comp.id
+                            val compReceipt = status.lastReceipt?.takeIf { it.target == "system:${comp.id}" }
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(palette.cornerRadiusDp.dp))
                                     .background(palette.background)
-                                    .border(1.dp, palette.border, RoundedCornerShape(palette.cornerRadiusDp.dp))
+                                    .border(1.dp, if (isInstallingThis) palette.accent else palette.border, RoundedCornerShape(palette.cornerRadiusDp.dp))
                                     .padding(horizontal = 13.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(comp.label, color = palette.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        DialogPill(
-                                            text = if (comp.installed) strings.installedBadge else strings.missingBadge,
-                                            bg = if (comp.installed) palette.successSoft else palette.warningSoft,
-                                            fg = if (comp.installed) palette.success else palette.warning,
-                                        )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(comp.label, color = palette.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            DialogPill(
+                                                text = when {
+                                                    isInstallingThis -> "Installing…"
+                                                    comp.installed -> strings.installedBadge
+                                                    else -> strings.missingBadge
+                                                },
+                                                bg = when {
+                                                    isInstallingThis -> palette.accentSoft
+                                                    comp.installed -> palette.successSoft
+                                                    else -> palette.warningSoft
+                                                },
+                                                fg = when {
+                                                    isInstallingThis -> palette.accent
+                                                    comp.installed -> palette.success
+                                                    else -> palette.warning
+                                                },
+                                            )
+                                        }
+                                        val detailText = when {
+                                            isInstallingThis -> "Running: ${comp.installCommand.ifBlank { comp.packageName }}…"
+                                            compReceipt != null && compReceipt.message.isNotBlank() && !comp.installed -> compReceipt.message
+                                            else -> comp.reason
+                                        }
+                                        val detailColor = when {
+                                            isInstallingThis -> palette.accent
+                                            compReceipt != null && compReceipt.status == "failed" && !comp.installed -> palette.danger
+                                            else -> palette.muted
+                                        }
+                                        Text(detailText, color = detailColor, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
-                                    Text(comp.reason, color = palette.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (comp.canInstall) {
+                                        OutlinedButton(
+                                            onClick = { onIntent(DownloaderIntent.RequestCodecInstall(comp)) },
+                                            enabled = !state.isInstallingCodec,
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            if (isInstallingThis) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(12.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = palette.accent,
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Installing…", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                            } else {
+                                                Text(strings.installButton, color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
                                 }
-                                if (comp.canInstall) {
-                                    OutlinedButton(
-                                        onClick = { onIntent(DownloaderIntent.RequestCodecInstall(comp)) },
-                                        enabled = !state.isInstallingCodec,
-                                        shape = RoundedCornerShape(8.dp),
-                                    ) {
-                                        Text(strings.installButton, color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                    }
+                                if (isInstallingThis) {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                                        color = palette.accent,
+                                        trackColor = palette.track,
+                                    )
                                 }
                             }
                         }

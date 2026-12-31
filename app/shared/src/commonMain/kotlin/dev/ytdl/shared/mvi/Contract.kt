@@ -47,6 +47,7 @@ data class DownloaderState(
     val isCheckingUpdates: Boolean = false,
     val isUpdatingEngine: Boolean = false,
     val isInstallingCodec: Boolean = false,
+    val installingCodecId: String? = null,
     val updateBannerDismissed: Boolean = false,
     val mediaEnv: MediaEnvStatus = MediaEnvStatus(),
     val pendingCodecInstall: MediaComponentInfo? = null,
@@ -496,9 +497,14 @@ object DownloaderReducer {
         DownloaderIntent.CheckMediaEnv -> state
         is DownloaderIntent.MediaEnvLoaded -> state.copy(mediaEnv = intent.env)
         is DownloaderIntent.RequestCodecInstall -> state.copy(pendingCodecInstall = intent.component)
-        is DownloaderIntent.ConfirmCodecInstall -> state.copy(pendingCodecInstall = null, isInstallingCodec = true)
+        is DownloaderIntent.ConfirmCodecInstall -> state.copy(
+            pendingCodecInstall = null,
+            isInstallingCodec = true,
+            installingCodecId = intent.component.id,
+        )
         is DownloaderIntent.CodecInstallFinished -> state.copy(
             isInstallingCodec = false,
+            installingCodecId = null,
             updateStatus = state.updateStatus.copy(lastReceipt = intent.receipt),
         )
         is DownloaderIntent.JobsLoaded -> state.copy(
