@@ -88,6 +88,7 @@ import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.theme.DownloaderPalette
 import dev.ytdl.shared.theme.DownloaderTheme
 import dev.ytdl.shared.theme.fetchlyPalette
+import dev.ytdl.shared.theme.vazirmatnFontFamily
 
 @Composable
 fun DownloaderApp(
@@ -508,8 +509,10 @@ private fun <T> SegmentedRow(
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        val persianFont = vazirmatnFontFamily()
         options.forEach { (item, label) ->
             val active = item == selected
+            val hasPersian = label.any { it in '\u0600'..'\u06FF' }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -521,6 +524,7 @@ private fun <T> SegmentedRow(
             ) {
                 Text(
                     text = label,
+                    fontFamily = if (hasPersian) persianFont else null,
                     color = if (active) palette.onAccent else palette.muted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
