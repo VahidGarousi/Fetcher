@@ -39,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -635,27 +636,37 @@ private fun MainWorkspace(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (state.draft.url.isEmpty()) {
-                            Text(strings.pastePlaceholder, color = palette.dim, fontSize = 14.sp)
-                        }
-                        BasicTextField(
-                            value = state.draft.url,
-                            onValueChange = { onIntent(DownloaderIntent.UpdateDraftUrl(it)) },
-                            singleLine = true,
-                            cursorBrush = SolidColor(palette.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(
-                                onGo = {
-                                    if (state.draft.url.isNotBlank() && !state.draft.isFetching) {
-                                        onIntent(DownloaderIntent.SmartFetch)
-                                    }
+                    BasicTextField(
+                        value = state.draft.url,
+                        onValueChange = { onIntent(DownloaderIntent.UpdateDraftUrl(it)) },
+                        singleLine = true,
+                        cursorBrush = SolidColor(palette.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = {
+                                if (state.draft.url.isNotBlank() && !state.draft.isFetching) {
+                                    onIntent(DownloaderIntent.SmartFetch)
                                 }
-                            ),
-                            textStyle = TextStyle(color = palette.foreground, fontSize = 14.sp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                            }
+                        ),
+                        textStyle = TextStyle(color = palette.foreground, fontSize = 14.5.sp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (state.draft.url.isEmpty()) {
+                                    Text(strings.pastePlaceholder, color = palette.dim, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
                     if (state.draft.url.isBlank()) {
                         TextButton(onClick = {
                             val clip = PlatformActions.readClipboardText()
@@ -937,24 +948,34 @@ private fun MainWorkspace(
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.surface)
                         .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("⌕", color = palette.dim, fontSize = 14.sp)
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (state.searchQuery.isEmpty()) {
-                            Text(strings.searchPlaceholder, color = palette.dim, fontSize = 12.5.sp)
-                        }
-                        BasicTextField(
-                            value = state.searchQuery,
-                            onValueChange = { onIntent(DownloaderIntent.UpdateSearch(it)) },
-                            singleLine = true,
-                            cursorBrush = SolidColor(palette.accent),
-                            textStyle = TextStyle(color = palette.foreground, fontSize = 12.5.sp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    Text("⌕", color = palette.dim, fontSize = 15.sp)
+                    BasicTextField(
+                        value = state.searchQuery,
+                        onValueChange = { onIntent(DownloaderIntent.UpdateSearch(it)) },
+                        singleLine = true,
+                        cursorBrush = SolidColor(palette.accent),
+                        textStyle = TextStyle(color = palette.foreground, fontSize = 13.5.sp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 38.dp),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (state.searchQuery.isEmpty()) {
+                                    Text(strings.searchPlaceholder, color = palette.dim, fontSize = 13.5.sp)
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
                     if (state.searchQuery.isNotEmpty()) {
                         Text(
                             "✕",
@@ -2264,7 +2285,21 @@ private fun ReportBugDialog(
                     value = state.reportUserNote,
                     onValueChange = { onIntent(DownloaderIntent.UpdateReportNote(it)) },
                     label = { Text(strings.reportNoteLabel) },
-                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    textStyle = TextStyle(color = palette.foreground, fontSize = 14.sp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.foreground,
+                        unfocusedTextColor = palette.foreground,
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.muted,
+                        cursorColor = palette.accent,
+                        focusedContainerColor = palette.background,
+                        unfocusedContainerColor = palette.background,
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
                 )
                 Box(
                     modifier = Modifier
@@ -2685,12 +2720,26 @@ private fun SettingsDialog(
 
                 HorizontalDivider(color = palette.border)
                 Text(strings.speedSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                val fieldColors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = palette.foreground,
+                    unfocusedTextColor = palette.foreground,
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.border,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = palette.muted,
+                    cursorColor = palette.accent,
+                    focusedContainerColor = palette.background,
+                    unfocusedContainerColor = palette.background,
+                )
                 OutlinedTextField(
                     value = settings.speedLimitKbps.toString(),
                     onValueChange = { onIntent(DownloaderIntent.SetSpeedLimitKbps(it.toIntOrNull() ?: 0)) },
                     label = { Text(strings.speedLimitLabel) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(color = palette.foreground, fontSize = 14.sp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2732,7 +2781,10 @@ private fun SettingsDialog(
                     onValueChange = { onIntent(DownloaderIntent.SetProxyUrl(it)) },
                     label = { Text(strings.proxyLabel) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(color = palette.foreground, fontSize = 14.sp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 )
                 if (settings.daemonEndpoint != "unix") {
                     OutlinedTextField(
@@ -2740,7 +2792,10 @@ private fun SettingsDialog(
                         onValueChange = { onIntent(DownloaderIntent.SetDaemonEndpoint(it)) },
                         label = { Text("Daemon address (host:port, restart after change)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(color = palette.foreground, fontSize = 14.sp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     )
                 }
 
