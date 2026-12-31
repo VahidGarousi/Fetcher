@@ -5,6 +5,22 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.4] - 2026-12-31
+
+### Added
+- **Brand-new Fetchly logo across every platform (`2430048`):** Replaced the default Kotlin/Compose logo with a luminous indigo → violet → sky cyan Fetchly icon across Android (adaptive vector + Material You monochrome + `mdpi`–`xxxhdpi` legacy PNGs), Desktop (`.png`, 7-size `.ico`, `.icns`, window icon, tray icon), in-app `FetchlyLogoMark` Canvas badge, GitHub Pages favicon/header, and `README.md`.
+- **Toggleable built-in system tray icon (`55434dd`, `c4526e4`):** Settings toggle (`showTrayIcon`, EN + FA) with close-to-tray, live queue count, **Open Fetchly**, **Open Downloads**, and **Quit Fetchly**. Uses Compose `Tray` on Windows/macOS and a native `AyatanaAppIndicator3` (`StatusNotifierItem`) bridge on Wayland/Linux (Omarchy, Hyprland, KDE, GNOME).
+- **Native Omarchy desktop notifications (`fd7aca6`):** Prefers `omarchy-notification-send` on Omarchy Linux with Fetchly glyph, app name, urgency (`normal` / `critical` on failures), thumbnail preview for image downloads, and click-to-open via safe `--exec xdg-open`.
+
+### Fixed
+- **Linux in-app updater restart (`7a24075`):** Relaunches via a detached transient `systemd-run --user` unit so systemd does not kill the relauncher when the parent `gtk-launch`/`uwsm` scope exits; added a 1.5s daemon `exitProcess(0)` watchdog on exit/restart.
+- **Single-instance desktop lock (`7568286`):** Acquires a `FileLock` on `app.lock`, focuses/wakes the existing window (including tray-hidden instances via `show.signal`), and prevents duplicate windows.
+- **Android `compileSdk` (`2430048`):** Bumped `compileSdk` to `release(37) { minorApiLevel = 1 }` for Compose Multiplatform `1.13.0` (`#42`).
+
+### Changed
+- Upgraded Kotlin `2.5.0`, Compose Multiplatform `1.13.0`, and Material3 `1.13.0` (`#42`).
+- Bumped Fetchly desktop, Android (`versionCode = 12`), and updater versions to **`1.3.4`**.
+
 ## [1.3.3] - 2026-12-31
 
 ### Changed
