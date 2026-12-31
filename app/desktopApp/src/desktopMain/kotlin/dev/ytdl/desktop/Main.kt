@@ -15,57 +15,88 @@ import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.mvi.DownloaderStore
 import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.ui.DownloaderApp
+import dev.ytdl.shared.ui.IssueReporter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
-fun main() = application {
-    val scope = rememberCoroutineScope()
-    val engine = remember { UnixSocketEngine() }
-    val initialSettings = remember { UiPrefs.load() }
-    val store = remember {
-        DownloaderStore(
-            engine = engine,
-            scope = scope,
-            initialState = DownloaderState(settings = initialSettings),
-        )
-    }
-    val state by store.state.collectAsState()
-    val sysLang = remember { java.util.Locale.getDefault().language.ifBlank { "en" } }
+private fun crashFile(): File {
+    val home = System.getProperty("user.home").orEmpty()
+    return File(home, ".local/state/ytdl/last-crash.txt")
+}
 
-    LaunchedEffect(Unit) {
-        DaemonLauncher.ensureRunning(engine)
-        store.dispatch(DownloaderIntent.Refresh)
-    }
-
-    LaunchedEffect(state.settings) {
-        UiPrefs.save(state.settings)
+fun main() {
+    val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        runCatching {
+            val file = crashFile()
+            file.parentFile?.mkdirs()
+            val trace = throwable.stackTraceToString().take(1200)
+            file.writeText(IssueReporter.redact("${throwable::class.simpleName}: ${throwable.message}\n$trace"))
+        }
+        prevHandler?.uncaughtException(thread, throwable)
     }
 
-    LaunchedEffect(state.activeCount) {
-        while (state.activeCount > 0) {
-            delay(1500)
+    application {
+        val scope = rememberCoroutineScope()
+        val engine = remember { UnixSocketEngine() }
+        val initialSettings = remember { UiPrefs.load() }
+        val previousCrash = remember {
+            val f = crashFile()
+            if (f.isFile) {
+                runCatching { f.readText().also { f.delete() } }.getOrNull()?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+        val store = remember {
+            DownloaderStore(
+                engine = engine,
+                scope = scope,
+                initialState = DownloaderState(
+                    settings = initialSettings,
+                    pendingCrashBanner = previousCrash,
+                ),
+            )
+        }
+        val state by store.state.collectAsState()
+        val sysLang = remember { java.util.Locale.getDefault().language.ifBlank { "en" } }
+
+        LaunchedEffect(Unit) {
+            DaemonLauncher.ensureRunning(engine)
             store.dispatch(DownloaderIntent.Refresh)
         }
-    }
 
-    Window(
-        onCloseRequest = ::exitApplication,
-        title = "Fetchly",
-        state = rememberWindowState(width = 1080.dp, height = 720.dp),
-    ) {
-        DownloaderApp(
-            state = state,
-            onIntent = { intent ->
-                if (intent == DownloaderIntent.Refresh && !state.daemonConnected) {
-                    scope.launch {
-                        DaemonLauncher.ensureRunning(engine)
-                        store.dispatch(DownloaderIntent.Refresh)
+        LaunchedEffect(state.settings) {
+            UiPrefs.save(state.settings)
+        }
+
+        LaunchedEffect(state.activeCount) {
+            while (state.activeCount > 0) {
+                delay(1500)
+                store.dispatch(DownloaderIntent.Refresh)
+            }
+        }
+
+        Window(
+            onCloseRequest = ::exitApplication,
+            title = "Fetchly",
+            state = rememberWindowState(width = 1080.dp, height = 720.dp),
+        ) {
+            DownloaderApp(
+                state = state,
+                onIntent = { intent ->
+                    if (intent == DownloaderIntent.Refresh && !state.daemonConnected) {
+                        scope.launch {
+                            DaemonLauncher.ensureRunning(engine)
+                            store.dispatch(DownloaderIntent.Refresh)
+                        }
+                    } else {
+                        store.dispatch(intent)
                     }
-                } else {
-                    store.dispatch(intent)
-                }
-            },
-            systemLanguageCode = sysLang,
-        )
+                },
+                systemLanguageCode = sysLang,
+            )
+        }
     }
 }

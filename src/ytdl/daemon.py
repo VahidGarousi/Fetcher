@@ -372,6 +372,16 @@ class DaemonService:
             confirmed = bool(params.get("confirmed", False))
             return install_media_component(comp, confirmed=confirmed)
 
+        if method == "get_diagnostics":
+            from ytdl.issue_reporter import build_github_issue_url, collect_diagnostics
+
+            err_text = str(params.get("error") or "")
+            title = str(params.get("title") or "Bug report")
+            return {
+                **collect_diagnostics(err_text),
+                "issue_url": build_github_issue_url(title, error_text=err_text),
+            }
+
         if method == "shutdown_daemon":
             self._stop_event.set()
             return {"stopping": True}

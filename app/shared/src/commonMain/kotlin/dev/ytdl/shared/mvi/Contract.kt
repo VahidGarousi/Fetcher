@@ -33,6 +33,10 @@ data class DownloaderState(
     val playlistDialogOpen: Boolean = false,
     val settingsOpen: Boolean = false,
     val updatesDialogOpen: Boolean = false,
+    val reportDialogOpen: Boolean = false,
+    val reportErrorDetails: String = "",
+    val reportUserNote: String = "",
+    val pendingCrashBanner: String? = null,
     val draft: AddJobDraft = AddJobDraft(),
     val playlistDraft: PlaylistDraft = PlaylistDraft(),
     val settings: AppSettings = AppSettings(),
@@ -138,6 +142,9 @@ sealed interface DownloaderIntent {
 
     // In-app updates, signed engine packs & legitimate browser cookies
     data class OpenUpdatesDialog(val open: Boolean) : DownloaderIntent
+    data class OpenReportDialog(val open: Boolean, val errorDetails: String = "") : DownloaderIntent
+    data class UpdateReportNote(val note: String) : DownloaderIntent
+    data object DismissCrashBanner : DownloaderIntent
     data class SetUpdatePrefs(val prefs: UpdatePreferences) : DownloaderIntent
     data class RunUpdates(val install: Boolean) : DownloaderIntent
     data object CheckUpdates : DownloaderIntent
@@ -425,6 +432,12 @@ object DownloaderReducer {
         is DownloaderIntent.ToggleAutoRetry -> state.copy(settings = state.settings.copy(autoRetry = intent.enabled))
         DownloaderIntent.DismissError -> state.copy(errorMessage = null)
         is DownloaderIntent.OpenUpdatesDialog -> state.copy(updatesDialogOpen = intent.open)
+        is DownloaderIntent.OpenReportDialog -> state.copy(
+            reportDialogOpen = intent.open,
+            reportErrorDetails = if (intent.errorDetails.isNotBlank()) intent.errorDetails else state.reportErrorDetails,
+        )
+        is DownloaderIntent.UpdateReportNote -> state.copy(reportUserNote = intent.note)
+        DownloaderIntent.DismissCrashBanner -> state.copy(pendingCrashBanner = null)
         is DownloaderIntent.SetUpdatePrefs -> state.copy(updatePrefs = intent.prefs)
         is DownloaderIntent.RunUpdates -> state.copy(
             isCheckingUpdates = !intent.install,

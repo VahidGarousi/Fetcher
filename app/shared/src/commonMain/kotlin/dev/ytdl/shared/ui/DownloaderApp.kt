@@ -181,6 +181,14 @@ fun DownloaderApp(
                     onIntent = onIntent,
                 )
             }
+            if (state.reportDialogOpen) {
+                ReportBugDialog(
+                    state = state,
+                    strings = strings,
+                    palette = activePalette,
+                    onIntent = onIntent,
+                )
+            }
             state.pendingCodecInstall?.let { comp ->
                 AlertDialog(
                     onDismissRequest = { onIntent(DownloaderIntent.RequestCodecInstall(null)) },
@@ -417,6 +425,18 @@ private fun Sidebar(
         ) {
             Text("⚙", color = palette.muted, fontSize = 14.sp)
             Text(strings.settings, color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .clickable { onIntent(DownloaderIntent.OpenReportDialog(true)) }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("⚑", color = palette.dim, fontSize = 13.sp)
+            Text(strings.reportBugLabel, color = palette.dim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
         }
 
         // Mode: Dark | Light
@@ -674,6 +694,33 @@ private fun MainWorkspace(
                         } else {
                             Text(strings.getButton, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         }
+                    }
+                }
+            }
+
+            if (state.pendingCrashBanner != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(palette.warningSoft)
+                        .border(1.dp, palette.warning.copy(alpha = 0.45f), cardShape)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(strings.crashBannerTitle, color = palette.foreground, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = {
+                            onIntent(DownloaderIntent.OpenReportDialog(true, state.pendingCrashBanner))
+                            onIntent(DownloaderIntent.DismissCrashBanner)
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(strings.reviewAndReport, color = palette.warning, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = { onIntent(DownloaderIntent.DismissCrashBanner) }) {
+                        Text("✕", color = palette.muted)
                     }
                 }
             }
@@ -2119,6 +2166,74 @@ private fun DialogInfoCard(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+@Composable
+private fun ReportBugDialog(
+    state: DownloaderState,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+    onIntent: (DownloaderIntent) -> Unit,
+) {
+    val preview = IssueReporter.buildBody(
+        userNote = state.reportUserNote,
+        errorDetails = state.reportErrorDetails,
+        updateStatus = state.updateStatus,
+    )
+    AlertDialog(
+        onDismissRequest = { onIntent(DownloaderIntent.OpenReportDialog(false)) },
+        containerColor = palette.surface,
+        shape = RoundedCornerShape(palette.dialogRadiusDp.dp),
+        title = {
+            Text(strings.reportBugLabel, color = palette.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(strings.reportBugSubtitle, color = palette.muted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = state.reportUserNote,
+                    onValueChange = { onIntent(DownloaderIntent.UpdateReportNote(it)) },
+                    label = { Text(strings.reportNoteLabel) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.background)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                ) {
+                    Text(
+                        text = preview,
+                        color = palette.muted,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(DownloaderIntent.OpenReportDialog(false)) }) {
+                Text(strings.cancel, color = palette.muted)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val title = state.reportUserNote.ifBlank { "Bug report (Fetchly v${state.updateStatus.appVersion})" }
+                    PlatformActions.openUrl(IssueReporter.buildIssueUrl(title, preview))
+                    onIntent(DownloaderIntent.OpenReportDialog(false))
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+            ) {
+                Text(strings.openGitHubIssue, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
 }
 
 @Composable

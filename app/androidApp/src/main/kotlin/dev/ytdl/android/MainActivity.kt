@@ -21,6 +21,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PlatformActions.init(this)
         val prefs = getSharedPreferences("fetchly_prefs", MODE_PRIVATE)
+        val prevCrash = prefs.getString("last_crash", null)?.also {
+            prefs.edit().remove("last_crash").apply()
+        }
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val clean = dev.ytdl.shared.ui.IssueReporter.redact(
+                    "${throwable::class.simpleName}: ${throwable.message}\n${throwable.stackTraceToString().take(1000)}"
+                )
+                prefs.edit().putString("last_crash", clean).commit()
+            }
+            prevHandler?.uncaughtException(thread, throwable)
+        }
         val savedEndpoint = prefs.getString("daemon_endpoint", "10.0.2.2:47890") ?: "10.0.2.2:47890"
         val (host, port) = parseEndpoint(savedEndpoint)
         setContent {
@@ -32,6 +45,7 @@ class MainActivity : ComponentActivity() {
                     scope = scope,
                     initialState = DownloaderState(
                         settings = dev.ytdl.shared.model.AppSettings(daemonEndpoint = "$host:$port"),
+                        pendingCrashBanner = prevCrash,
                     ),
                 )
             }

@@ -1,26 +1,58 @@
 # Changelog
 
-All notable changes to this project are documented in this file.
+All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-31
 
 ### Added
-- Default output directory set to `~/Downloads` (respects `XDG_DOWNLOAD_DIR`).
-- Per-download subfolders (`<output_dir>/<title> [<id>]/<title> [<id>].*`) across Web Studio, CLI, and TUI so merged media, MP3s, `.part`, and `.ytdl.json` sidecars stay grouped together.
-- Subfolder-aware resume discovery in `list_incomplete_states()` (scans root and direct subfolders).
-- Job-specific `Open Folder` button and relative `<folder>/<file>` completion message in Web Studio.
-- Open-source repository files: MIT `LICENSE`, GitHub Actions CI matrix (Python 3.11–3.13 + `ffmpeg`), `CONTRIBUTING.md`, `SECURITY.md`, issue forms, PR template, and updated `README.md`.
+- **Consent-first In-App Issue Reporter:** `IssueReporter` (`commonMain` + `src/ytdl/issue_reporter.py`) with automatic redaction of usernames, proxy credentials, bearer tokens, and query tokens; uncaught exception capture on Desktop & Android with a next-launch **Review & report** banner; **`Report bug`** dialog previewing exact details before opening GitHub Issues.
+- **GitHub Pages Download Page:** Standalone dark/light download portal at `docs/index.html` with install commands for Omarchy/Arch, Pop!_OS/Ubuntu, macOS, Android, CLI, and AI agents.
+- **`RELEASE_NOTES.md`** published directly with GitHub Releases via `.github/workflows/release-installers.yml`.
+- **Android companion polish:** Implemented `PlatformActions.android.kt` (`openUrl`, `playFile`, `openFolder`, `openDownloadsFolder`, `readClipboardText`) and persisted **`Daemon address`** (`host:port`) in Settings.
+
+### Changed
+- Bumped Fetchly desktop, Android (`versionCode = 3`), and updater versions to **`1.0.0`** (also resolves macOS `jpackage` major-version requirement).
+- Release workflow prints `jpackage` stderr logs on macOS failure and publishes Linux + Android release assets cleanly.
+
+## [0.4.2] - 2026-12-31
+
+### Added
+- **Omarchy-style `fetchly` CLI (`gum`):** Interactive launcher (`fetchly` / `fetchly menu`), multi-select playlist picker (`fetchly playlist <url>`), GitHub Releases updater (`fetchly update`), codec checker/installer (`fetchly codecs`), and profile-aware browser cookie wizard with numbered fallback when `gum` is absent.
+- **One-confirm Linux keyring helper:** Auto-attaches `+gnomekeyring` for Chromium browsers on Linux, discovers browser profile names without reading cookies, and prompts one OS confirmation (`pkexec`) to install `python-secretstorage` / `python3-secretstorage`.
+- **Friendly failed-job cards:** Replaces raw `yt-dlp` stderr with actionable **`Cookies`** and **`Updates`** buttons.
+
+### Fixed
+- Playlist expansion now uses `resolve_ytdlp_executable()`, passes configured cookies, and skips `[Deleted video]`/`[Private video]`.
+- Aligned Kotlin `isPlaylistUrl` with Python (`list=` without `v=` or `/playlist`).
+- **`Skip videos I already have`** matches completed queue jobs by URL/video ID and shows an **`Already saved`** pill.
+- `PlaylistBatchDialog` shows durations, **`All`** toggle, batch quality switcher (`1080p` / `720p` / `MP3`), and scoped `✕`/`Cancel`/`Esc` inside **Customize video** to return to the playlist list.
+
+## [0.4.0] - 2026-12-31
+
+### Added
+- **Smart Fetch Formats Dialog** (Figma 2-column video/audio picker): codec (`H.264`/`VP9`/`AV1`), container (`MP4`/`MKV`/`WEBM`), FPS, HDR, file sizes, subtitle chips, dual-subs, chapters, UTF-8 BOM, and live estimated size.
+- **GitHub Releases In-App Updater (Fetchly-native UI):** Checks `VahidGarousi/downloader` and `yt-dlp/yt-dlp` GitHub Releases with per-component cards, pre-release toggles, proxy toggle, `SHA2-256SUMS` verification, atomic swap, rollback, and `update-journal.json`.
+- **Signed Engine Packs (`.fpkg`):** Detached Ed25519 + SHA-256 verification via `openssl`, path-traversal protection, and honest OS keyring reporting (`algoOps`-inspired).
+- **Confirmed codec installer** (`ffmpeg`, `dav1d`, `mpv`) via `pkexec` with transparent command preview.
+
+### Changed
+- Default ranking profile switched from `quality` (AV1/VP9) to **`compatibility` (`H.264 + AAC → MP4`)** so downloaded videos play out of the box in players like `omaview`, QuickTime, Android Gallery, and Windows Media Player.
+- Streamlined to **Fetchly-only theme** (Dark & Light, EN LTR / FA RTL).
+
+## [0.3.2] - 2026-12-31
+
+### Added
+- Video & playlist thumbnails, `Play` / `Folder` actions on completed cards, file size & subtitle badges, Enter-to-fetch, Paste/Clear, Downloads shortcut, Search bar, live speed/ETA, and persistent Desktop UI preferences (`~/.config/fetchly/ui.properties`).
+- Rebranded user-facing UI and `rootProject.name` to **Fetchly**.
+- Automated `ytdl-daemon` launch on Desktop startup and implemented real `TcpDaemonEngine` on Android.
 
 ## [0.1.0] - 2026-12-29
 
 ### Added
-- Local Light & Dark Web Studio (`ytdl` / `ytdl web`) bound to `127.0.0.1` with live video/audio progress bars, pause/resume controls, format filters (`All`, `With sound`, `Video only`), settings modal, and history tab.
-- Full-screen Textual TUI (`ytdl tui`) with responsive layout, fetch shimmer, video sound filters, and auth setup modal.
-- Power-user Typer CLI (`ytdl download`, `resume`, `history`, `auth`, `config`, `doctor`) with playlist ranges and `--json` output.
-- Resumable HTTP `Range` + chunked download engine with `.part` files, `.ytdl.json` sidecar state, and expired URL refresh.
-- Multi-backend provider interface (`yt-dlp` direct clients plus optional Cobalt, Piped, and Invidious instances) with parallel speed racing and mid-download fallback.
-- Lossless `ffmpeg` stream-copy muxing (`.mp4` / `.webm` / `.mkv`) and tagged MP3 transcoding with `ffprobe` verification.
-- Prefetched stream URL reuse to avoid redundant backend racing during download startup.
+- Local Light & Dark Web Studio (`ytdl` / `ytdl web`) bound to `127.0.0.1`.
+- Full-screen Textual TUI (`ytdl tui`).
+- Power-user Typer CLI (`ytdl download`, `resume`, `history`, `auth`, `config`, `doctor`).
+- Resumable HTTP `Range` download engine, multi-backend racing, lossless `ffmpeg` muxing, and tagged MP3 export.

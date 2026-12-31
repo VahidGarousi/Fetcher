@@ -33,7 +33,7 @@ import httpx
 
 from ytdl.paths import resolve_paths
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "1.0.0"
 GITHUB_REPO = "VahidGarousi/downloader"
 YTDLP_GITHUB_REPO = "yt-dlp/yt-dlp"
 PACK_FORMAT = "fetchly-pack-v1"
