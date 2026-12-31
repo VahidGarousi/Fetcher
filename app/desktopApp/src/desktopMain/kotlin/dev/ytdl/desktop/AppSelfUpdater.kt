@@ -191,25 +191,93 @@ object AppSelfUpdater {
 
     fun launchPendingRestart(): Boolean {
         val cmd = pendingRestartCommand ?: return false
+        val currentPid = ProcessHandle.current().pid()
+        val restartLog = runCatching {
+            stateDir().apply { mkdirs() }
+            File(stateDir(), "restart.log")
+        }.getOrNull()
+
         return runCatching {
-            val finalCmd = if (UnixSocketEngine.isWindows()) {
-                cmd
-            } else {
-                // Fully detach in a new session with a short delay so the old process
-                // releases its window/resources before the new binary starts.
-                val hasSetsid = runCatching {
-                    ProcessBuilder("which", "setsid").start().waitFor() == 0
-                }.getOrDefault(false)
-                val shellCmd = listOf("/bin/sh", "-c", "sleep 0.8; exec \"$@\"", "fetchly-restart") + cmd
-                if (hasSetsid) listOf("setsid", "-f") + shellCmd else shellCmd
+            if (UnixSocketEngine.isWindows()) {
+                val pb = ProcessBuilder(cmd)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                val nullDev = File("NUL")
+                if (nullDev.exists()) pb.redirectInput(ProcessBuilder.Redirect.from(nullDev))
+                pb.start()
+                return@runCatching true
             }
-            val pb = ProcessBuilder(finalCmd)
+
+            // Wait until the old JVM actually exits (max 3s) before exec'ing the updated binary,
+            // and log any startup stderr to restart.log for diagnostics.
+            val logTarget = restartLog?.absolutePath ?: "/dev/null"
+            val waitAndExec =
+                "OLD=\"\$1\"; LOG=\"\$2\"; shift 2; i=0; " +
+                    "while kill -0 \"\$OLD\" 2>/dev/null && [ \"\$i\" -lt 30 ]; do sleep 0.1; i=\$((i+1)); done; " +
+                    "sleep 0.2; exec \"\$@\" >>\"\$LOG\" 2>&1"
+            val shellCmd = listOf(
+                "/bin/sh", "-c", waitAndExec, "fetchly-restart", currentPid.toString(), logTarget,
+            ) + cmd
+
+            // Primary on Linux (Omarchy/uwsm, GNOME, KDE, etc.): launch inside its own transient
+            // systemd user unit so systemd does NOT kill the restarted app when the parent
+            // gtk-launch/app scope exits (setsid alone stays in the dying parent cgroup).
+            val hasSystemdRun = runCatching {
+                ProcessBuilder("which", "systemd-run")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                    .waitFor() == 0
+            }.getOrDefault(false)
+
+            if (hasSystemdRun) {
+                val envKeys = listOf(
+                    "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+                    "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_STATE_HOME", "XDG_CONFIG_HOME",
+                    "XDG_DATA_HOME", "XDG_CACHE_HOME", "HOME", "PATH", "LANG", "LC_ALL",
+                    "QT_QPA_PLATFORM", "GDK_BACKEND",
+                )
+                val unitArgs = buildList {
+                    add("systemd-run")
+                    add("--user")
+                    add("--quiet")
+                    add("--collect")
+                    add("--unit=fetchly-restart-$currentPid-${System.currentTimeMillis()}")
+                    for (key in envKeys) {
+                        val value = System.getenv(key)
+                        if (!value.isNullOrEmpty()) add("--setenv=$key=$value")
+                    }
+                    add("--")
+                    addAll(shellCmd)
+                }
+                val pb = ProcessBuilder(unitArgs)
+                    .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+                if (restartLog != null) {
+                    pb.redirectOutput(ProcessBuilder.Redirect.to(restartLog))
+                    pb.redirectError(ProcessBuilder.Redirect.to(restartLog))
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    pb.redirectError(ProcessBuilder.Redirect.DISCARD)
+                }
+                val proc = pb.start()
+                if (proc.waitFor() == 0) {
+                    return@runCatching true
+                }
+            }
+
+            // Fallback for non-systemd Linux environments.
+            val hasSetsid = runCatching {
+                ProcessBuilder("which", "setsid")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                    .waitFor() == 0
+            }.getOrDefault(false)
+            val fallbackCmd = if (hasSetsid) listOf("setsid", "-f") + shellCmd else shellCmd
+            val pb = ProcessBuilder(fallbackCmd)
+                .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
-            val nullDev = File(if (UnixSocketEngine.isWindows()) "NUL" else "/dev/null")
-            if (nullDev.exists()) {
-                pb.redirectInput(ProcessBuilder.Redirect.from(nullDev))
-            }
             pb.start()
             true
         }.getOrDefault(false)

@@ -155,6 +155,15 @@ fun main(args: Array<String>) {
                         }
                         intent == DownloaderIntent.RestartApp -> {
                             if (AppSelfUpdater.launchPendingRestart()) {
+                                // Ensure non-daemon JVM threads cannot leave a zombie process behind
+                                // after Compose closes the window (which also delays the relaunch).
+                                Thread({
+                                    runCatching { Thread.sleep(1500) }
+                                    kotlin.system.exitProcess(0)
+                                }, "fetchly-exit-watchdog").apply {
+                                    isDaemon = true
+                                    start()
+                                }
                                 exitApplication()
                             } else {
                                 store.dispatch(
