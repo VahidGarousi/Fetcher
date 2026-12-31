@@ -1,13 +1,17 @@
 package dev.ytdl.android
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.mvi.DownloaderStore
@@ -19,6 +23,10 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         PlatformActions.init(this)
         val prefs = getSharedPreferences("fetchly_prefs", MODE_PRIVATE)
         val prevCrash = prefs.getString("last_crash", null)?.also {
@@ -53,6 +61,16 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 store.dispatch(DownloaderIntent.Refresh)
+            }
+
+            // Keep Android status & navigation bar icon contrast matched to Dark / Light theme.
+            LaunchedEffect(state.settings.themeMode) {
+                val style = if (state.settings.themeMode == ThemeMode.LIGHT) {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
             LaunchedEffect(state.settings.daemonEndpoint) {
