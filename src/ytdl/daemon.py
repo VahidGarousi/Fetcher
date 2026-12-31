@@ -649,7 +649,14 @@ class QueueWorker:
                     self.store.mark_archived(info.video_id, title=info.title, source_url=info.url)
                 latest_settings = self.store.get_settings()
                 if str(latest_settings.get("post_action") or "notify") == "notify":
-                    self._post_action_runner("notify", title="Fetchly", body=f"Completed: {info.title}")
+                    first_img = Path(saved_paths[0]) if saved_paths else None
+                    self._post_action_runner(
+                        "notify",
+                        title="Fetchly",
+                        body=f"Completed: {info.title}",
+                        open_path=first_img.parent if first_img is not None else Path(job.output_dir),
+                        image_path=first_img,
+                    )
                 return "completed"
 
             selection = _resolve_job_selection(info, job)
@@ -829,10 +836,24 @@ class QueueWorker:
             latest_settings = self.store.get_settings()
             action = str(latest_settings.get("post_action") or "notify")
             if action == "notify":
-                self._post_action_runner("notify", title="ytdl", body=f"Completed: {info.title}")
+                first_out = Path(all_outputs[0]) if all_outputs else None
+                self._post_action_runner(
+                    "notify",
+                    title="Fetchly",
+                    body=f"Completed: {info.title}",
+                    open_path=first_out,
+                )
             return "completed"
         except Exception as exc:
             if not self._is_interrupted(job.job_id):
                 self.store.update_job(job.job_id, status="failed", speed_bps=0.0, error=str(exc))
+                latest_settings = self.store.get_settings()
+                if str(latest_settings.get("post_action") or "notify") == "notify":
+                    self._post_action_runner(
+                        "notify",
+                        title="Fetchly — Download failed",
+                        body=f"{job.title or job.url}: {str(exc)[:180]}",
+                        urgency="critical",
+                    )
                 return "failed"
             return "interrupted"
