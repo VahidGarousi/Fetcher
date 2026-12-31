@@ -8,12 +8,17 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Literal
+import threading
+import time
+from typing import TYPE_CHECKING, Literal
 
 import httpx
 
 from ytdl.errors import ExpiredUrlError, NetworkTimeoutError
 from ytdl.models import ResolvedStream, StreamRef
+
+if TYPE_CHECKING:
+    from ytdl.segmented import BandwidthLimiter
 
 DownloadStatus = Literal["in_progress", "paused", "completed", "failed"]
 ProgressCallback = Callable[[int, int | None], None]
@@ -21,6 +26,8 @@ UrlRefreshFn = Callable[[StreamRef], ResolvedStream]
 
 DEFAULT_CHUNK_SIZE = 64 * 1024
 DEFAULT_RANGE_REQUEST_BYTES = 4 * 1024 * 1024  # 4 MiB bounded Range slices avoid YouTube single-GET throttling
+_RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+_MAX_RETRY_DELAY_SECONDS = 30.0
 _CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$", re.IGNORECASE)
 
 
@@ -46,6 +53,17 @@ def _parse_content_length(header_value: str | None) -> int | None:
     if header_value and header_value.strip().isdigit():
         return int(header_value.strip())
     return None
+
+
+def _retry_delay(attempt: int, retry_after: str | None = None, *, base: float = 1.0) -> float:
+    if retry_after:
+        try:
+            parsed = float(retry_after.strip())
+            if parsed >= 0:
+                return min(parsed, _MAX_RETRY_DELAY_SECONDS)
+        except ValueError:
+            pass
+    return min(base * (2.0 ** max(0, attempt - 1)), _MAX_RETRY_DELAY_SECONDS)
 
 
 @dataclass
@@ -78,7 +96,7 @@ class DownloadState:
     def save(self, path: Path | None = None) -> Path:
         out_path = state_path_for(self.target_path) if path is None else path
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = Path(f"{out_path}.tmp")
+        tmp_path = Path(f"{out_path}.{os.getpid()}.{threading.get_ident()}.tmp")
         tmp_path.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
         os.replace(tmp_path, out_path)
         return out_path
@@ -143,13 +161,29 @@ class ResumableDownloader:
         range_request_bytes: int | None = DEFAULT_RANGE_REQUEST_BYTES,
         timeout: float = 30.0,
         max_url_refreshes: int = 2,
+        max_retries: int = 3,
+        proxy_url: str | None = None,
+        limiter: BandwidthLimiter | None = None,
         client: httpx.Client | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.chunk_size = chunk_size
         self.range_request_bytes = range_request_bytes
         self.timeout = timeout
         self.max_url_refreshes = max_url_refreshes
+        self.max_retries = max(0, max_retries)
+        self.proxy_url = proxy_url.strip() if proxy_url else None
+        self.limiter = limiter
         self._external_client = client
+        self._sleep = sleep_fn
+
+    def _make_client(self) -> tuple[httpx.Client, bool]:
+        if self._external_client is not None:
+            return self._external_client, False
+        kwargs: dict[str, object] = {"follow_redirects": True, "timeout": self.timeout}
+        if self.proxy_url:
+            kwargs["proxy"] = self.proxy_url
+        return httpx.Client(**kwargs), True  # type: ignore[arg-type]
 
     def download(
         self,
@@ -180,19 +214,28 @@ class ResumableDownloader:
         refreshed_url = False
         restarted_from_zero = False
         refreshes_used = 0
+        retries_used = 0
 
-        owns_client = self._external_client is None
-        client = (
-            httpx.Client(follow_redirects=True, timeout=self.timeout)
-            if owns_client
-            else self._external_client
-        )
-        assert client is not None
+        client, owns_client = self._make_client()
+
+        def _paused_result(written_bytes: int, total_sz: int | None) -> DownloadResult:
+            state.downloaded_bytes = written_bytes
+            state.status = "paused"
+            state.save(state_path)
+            return DownloadResult(
+                target_path=target_path,
+                bytes_downloaded=written_bytes,
+                total_size=total_sz,
+                resumed_from=resumed_from,
+                refreshed_url=refreshed_url,
+                restarted_from_zero=restarted_from_zero,
+                status="paused",
+            )
 
         try:
             while True:
-                req_headers = dict(state.headers or {})
                 offset = part_path.stat().st_size if part_path.exists() else 0
+                req_headers = dict(state.headers or {})
                 state.downloaded_bytes = offset
                 if self.range_request_bytes and self.range_request_bytes > 0:
                     end_byte = offset + self.range_request_bytes - 1
@@ -222,6 +265,21 @@ class ResumableDownloader:
                                 f"Stream URL expired (HTTP {response.status_code}) for {target_path.name}",
                                 backend=stream_ref.backend_name,
                             )
+
+                        if response.status_code in _RETRYABLE_STATUS_CODES:
+                            if retries_used < self.max_retries:
+                                retries_used += 1
+                                state.status = "paused"
+                                state.save(state_path)
+                                if should_stop is not None and should_stop():
+                                    return _paused_result(offset, state.total_size)
+                                self._sleep(
+                                    _retry_delay(retries_used, response.headers.get("Retry-After"))
+                                )
+                                continue
+                            state.status = "failed"
+                            state.save(state_path)
+                            response.raise_for_status()
 
                         if response.status_code == 416:
                             total = _parse_content_range_total(response.headers.get("Content-Range"))
@@ -288,42 +346,27 @@ class ResumableDownloader:
                         state.save(state_path)
 
                         written = offset
+                        slice_bytes = 0
                         try:
                             with part_path.open(mode) as handle:
                                 for chunk in response.iter_bytes(chunk_size=self.chunk_size):
                                     if not chunk:
                                         continue
+                                    if self.limiter is not None:
+                                        self.limiter.consume(len(chunk))
                                     handle.write(chunk)
                                     written += len(chunk)
+                                    slice_bytes += len(chunk)
+                                    retries_used = 0
                                     state.downloaded_bytes = written
                                     if progress_cb is not None:
                                         progress_cb(written, total_size)
                                     if should_stop is not None and should_stop():
                                         handle.flush()
-                                        state.status = "paused"
-                                        state.save(state_path)
-                                        return DownloadResult(
-                                            target_path=target_path,
-                                            bytes_downloaded=written,
-                                            total_size=total_size,
-                                            resumed_from=resumed_from,
-                                            refreshed_url=refreshed_url,
-                                            restarted_from_zero=restarted_from_zero,
-                                            status="paused",
-                                        )
+                                        return _paused_result(written, total_size)
                                 handle.flush()
                         except KeyboardInterrupt:
-                            state.status = "paused"
-                            state.save(state_path)
-                            return DownloadResult(
-                                target_path=target_path,
-                                bytes_downloaded=written,
-                                total_size=total_size,
-                                resumed_from=resumed_from,
-                                refreshed_url=refreshed_url,
-                                restarted_from_zero=restarted_from_zero,
-                                status="paused",
-                            )
+                            return _paused_result(written, total_size)
 
                         # If the server honored a bounded Range slice and bytes remain,
                         # continue with the next bounded slice to avoid single-GET throttling.
@@ -332,6 +375,20 @@ class ResumableDownloader:
                             and total_size is not None
                             and written < total_size
                         ):
+                            if slice_bytes == 0:
+                                if retries_used < self.max_retries:
+                                    retries_used += 1
+                                    state.downloaded_bytes = written
+                                    state.status = "paused"
+                                    state.save(state_path)
+                                    self._sleep(_retry_delay(retries_used))
+                                    continue
+                                state.downloaded_bytes = written
+                                state.status = "paused"
+                                state.save(state_path)
+                                raise httpx.RemoteProtocolError(
+                                    f"Server returned empty 206 slice at byte {written} for {target_path.name}"
+                                )
                             state.downloaded_bytes = written
                             state.save(state_path)
                             continue
@@ -344,13 +401,27 @@ class ResumableDownloader:
                             refreshed_url=refreshed_url,
                             restarted_from_zero=restarted_from_zero,
                         )
-                except httpx.TimeoutException as exc:
+                except httpx.HTTPStatusError:
+                    state.status = "failed"
+                    state.save(state_path)
+                    raise
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    written_now = part_path.stat().st_size if part_path.exists() else state.downloaded_bytes
+                    state.downloaded_bytes = written_now
                     state.status = "paused"
                     state.save(state_path)
-                    raise NetworkTimeoutError(
-                        f"Download timed out for {target_path.name}: {exc}",
-                        backend=stream_ref.backend_name,
-                    ) from exc
+                    if should_stop is not None and should_stop():
+                        return _paused_result(written_now, state.total_size)
+                    if retries_used < self.max_retries:
+                        retries_used += 1
+                        self._sleep(_retry_delay(retries_used))
+                        continue
+                    if isinstance(exc, httpx.TimeoutException):
+                        raise NetworkTimeoutError(
+                            f"Download timed out for {target_path.name}: {exc}",
+                            backend=stream_ref.backend_name,
+                        ) from exc
+                    raise
         finally:
             if owns_client:
                 client.close()

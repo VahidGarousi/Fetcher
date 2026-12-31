@@ -37,7 +37,7 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "httpx>=0.29.0",
+    "httpx[socks]>=0.29.0",
     "rich>=13.7",
     "textual>=8.2.8",
     "typer>=0.12",
