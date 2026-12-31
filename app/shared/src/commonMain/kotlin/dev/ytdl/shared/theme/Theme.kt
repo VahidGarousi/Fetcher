@@ -1,15 +1,23 @@
 package dev.ytdl.shared.theme
 
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import dev.ytdl.shared.model.ThemeMode
+import fetchly.shared.generated.resources.Res
+import fetchly.shared.generated.resources.vazirmatn_bold
+import fetchly.shared.generated.resources.vazirmatn_medium
+import fetchly.shared.generated.resources.vazirmatn_regular
+import org.jetbrains.compose.resources.Font
 
 data class DownloaderPalette(
     val isLight: Boolean = false,
@@ -70,48 +78,67 @@ fun fetchlyPalette(mode: ThemeMode): DownloaderPalette = if (mode == ThemeMode.L
     DownloaderPalette()
 }
 
-private val AppTypography = Typography(
-    headlineSmall = TextStyle(
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp,
-    ),
-    titleMedium = TextStyle(
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.1).sp,
-    ),
-    bodyMedium = TextStyle(
-        fontSize = 13.5.sp,
-        lineHeight = 19.sp,
-        fontWeight = FontWeight.Normal,
-    ),
-    bodySmall = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Normal,
-    ),
-    labelMedium = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.1.sp,
-    ),
-    labelSmall = TextStyle(
-        fontSize = 10.5.sp,
-        lineHeight = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.2.sp,
-    ),
+@Composable
+fun vazirmatnFontFamily(): FontFamily = FontFamily(
+    Font(Res.font.vazirmatn_regular, FontWeight.Normal),
+    Font(Res.font.vazirmatn_medium, FontWeight.Medium),
+    Font(Res.font.vazirmatn_bold, FontWeight.SemiBold),
+    Font(Res.font.vazirmatn_bold, FontWeight.Bold),
 )
+
+private fun appTypography(fontFamily: FontFamily?): Typography {
+    val family = fontFamily ?: FontFamily.Default
+    return Typography(
+        headlineSmall = TextStyle(
+            fontFamily = family,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = if (fontFamily != null) 0.sp else (-0.4).sp,
+        ),
+        titleMedium = TextStyle(
+            fontFamily = family,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (fontFamily != null) 0.sp else (-0.1).sp,
+        ),
+        bodyMedium = TextStyle(
+            fontFamily = family,
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Normal,
+        ),
+        bodySmall = TextStyle(
+            fontFamily = family,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Normal,
+        ),
+        labelMedium = TextStyle(
+            fontFamily = family,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (fontFamily != null) 0.sp else 0.1.sp,
+        ),
+        labelSmall = TextStyle(
+            fontFamily = family,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (fontFamily != null) 0.sp else 0.2.sp,
+        ),
+    )
+}
 
 @Composable
 fun DownloaderTheme(
     palette: DownloaderPalette = DownloaderPalette(),
+    usePersianFont: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val fontFamily = if (usePersianFont) vazirmatnFontFamily() else null
     val scheme = if (palette.isLight) {
         lightColorScheme(
             primary = palette.accent,
@@ -139,5 +166,14 @@ fun DownloaderTheme(
             error = palette.danger,
         )
     }
-    MaterialTheme(colorScheme = scheme, typography = AppTypography, content = content)
+    MaterialTheme(colorScheme = scheme, typography = appTypography(fontFamily)) {
+        if (fontFamily != null) {
+            CompositionLocalProvider(
+                LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = fontFamily),
+                content = content,
+            )
+        } else {
+            content()
+        }
+    }
 }

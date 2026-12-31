@@ -140,6 +140,30 @@
       background: var(--bg); padding: 1px 6px; border-radius: 5px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--fg);
     }
+    .shot-tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .shot-tab {
+      padding: 7px 15px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted); font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    .shot-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .shot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .shot-grid.phone { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .shot-card {
+      margin: 0; background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); overflow: hidden; cursor: zoom-in;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .shot-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .shot-card img { width: 100%; display: block; }
+    .shot-card figcaption { padding: 10px 14px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    .shot-panel { display: none; }
+    .shot-panel.active { display: block; }
+    .lightbox {
+      display: none; position: fixed; inset: 0; z-index: 999;
+      background: rgba(5, 8, 14, 0.88); align-items: center; justify-content: center; padding: 24px; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 96vw; max-height: 92vh; border-radius: 12px; border: 1px solid var(--border); }
     footer {
       margin-top: 64px; padding-top: 22px; border-top: 1px solid var(--border);
       color: var(--muted); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
@@ -153,6 +177,7 @@
       <a class="brand" href="#"><div class="logo">↓</div>Fetchly</a>
       <nav>
         <a href="#downloads">Downloads</a>
+        <a href="#screenshots">Screenshots</a>
         <a href="#features">Features</a>
         <a href="#how-to-use">How to Use</a>
         <a href="#faq">FAQ</a>
@@ -244,6 +269,55 @@ uv tool install git+https://github.com/VahidGarousi/Fetchly.git</pre>
           <p>Interactive arrow-key menus (<code>gum</code>) plus JSON flags for scripts &amp; AI agents:</p>
           <pre>uv tool install git+https://github.com/VahidGarousi/Fetchly.git
 fetchly</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>Screenshots</h2>
+      <p class="section-lead">Real Fetchly screens across Desktop and standalone Android — click any image to zoom.</p>
+      <div class="shot-tabs">
+        <button class="shot-tab active" onclick="showShotTab('desktop', this)">Desktop (5)</button>
+        <button class="shot-tab" onclick="showShotTab('android', this)">Android (3)</button>
+      </div>
+      <div id="shots-desktop" class="shot-panel active">
+        <div class="shot-grid">
+          <figure class="shot-card" onclick="openLightbox('screenshots/desktop-home-dark.png')">
+            <img src="screenshots/desktop-home-dark.png" alt="Fetchly Desktop Dark Mode" loading="lazy" />
+            <figcaption>Desktop · Dark Mode (YouTube, Instagram Reel &amp; Photos)</figcaption>
+          </figure>
+          <figure class="shot-card" onclick="openLightbox('screenshots/desktop-home-light.png')">
+            <img src="screenshots/desktop-home-light.png" alt="Fetchly Desktop Light Mode" loading="lazy" />
+            <figcaption>Desktop · Light Mode</figcaption>
+          </figure>
+          <figure class="shot-card" onclick="openLightbox('screenshots/desktop-persian-rtl.png')">
+            <img src="screenshots/desktop-persian-rtl.png" alt="Fetchly Desktop Persian RTL with Vazirmatn" loading="lazy" />
+            <figcaption>Desktop · Persian RTL (Vazirmatn font)</figcaption>
+          </figure>
+          <figure class="shot-card" onclick="openLightbox('screenshots/desktop-inapp-update.jpg')">
+            <img src="screenshots/desktop-inapp-update.jpg" alt="Fetchly Crash-Safe In-App Updater Progress" loading="lazy" />
+            <figcaption>In-App Updater · Live Download Progress &amp; Speed</figcaption>
+          </figure>
+          <figure class="shot-card" onclick="openLightbox('screenshots/desktop-updates.png')">
+            <img src="screenshots/desktop-updates.png" alt="Fetchly Updates &amp; Engine Dialog" loading="lazy" />
+            <figcaption>Updates &amp; Engine · SHA-256 Verified &amp; Playback Codecs</figcaption>
+          </figure>
+        </div>
+      </div>
+      <div id="shots-android" class="shot-panel">
+        <div class="shot-grid phone">
+          <figure class="shot-card" onclick="openLightbox('screenshots/android-home-dark.png')">
+            <img src="screenshots/android-home-dark.png" alt="Fetchly Android Dark Mode" loading="lazy" />
+            <figcaption>Android · Dark Mode (Standalone)</figcaption>
+          </figure>
+          <figure class="shot-card" onclick="openLightbox('screenshots/android-home-light.png')">
+            <img src="screenshots/android-home-light.png" alt="Fetchly Android Light Mode" loading="lazy" />
+            <figcaption>Android · Light Mode</figcaption>
+          </figure>
+          <figure class="shot-card" onclick="openLightbox('screenshots/android-persian-rtl.png')">
+            <img src="screenshots/android-persian-rtl.png" alt="Fetchly Android Persian RTL with Vazirmatn" loading="lazy" />
+            <figcaption>Android · Persian RTL (Vazirmatn font)</figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -346,6 +420,9 @@ fetchly download "URL" --quality 1080p --profile compatibility --json</pre>
       </span>
     </footer>
   </div>
+  <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+    <img id="lightboxImg" src="" alt="Screenshot preview" />
+  </div>
   <script>
     function toggleTheme() {
       const root = document.documentElement;
@@ -353,6 +430,20 @@ fetchly download "URL" --quality 1080p --profile compatibility --json</pre>
       root.setAttribute("data-theme", next);
       document.getElementById("themeBtn").textContent = next === "dark" ? "☀ Light" : "☾ Dark";
     }
+    function showShotTab(name, btn) {
+      document.querySelectorAll(".shot-panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".shot-tab").forEach(b => b.classList.remove("active"));
+      document.getElementById("shots-" + name).classList.add("active");
+      btn.classList.add("active");
+    }
+    function openLightbox(src) {
+      document.getElementById("lightboxImg").src = src;
+      document.getElementById("lightbox").classList.add("open");
+    }
+    function closeLightbox() {
+      document.getElementById("lightbox").classList.remove("open");
+    }
+    document.addEventListener("keydown", e => { if (e.key === "Escape") closeLightbox(); });
   </script>
 </body>
 </html>

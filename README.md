@@ -4,11 +4,33 @@
 [![Latest Release](https://img.shields.io/github/v/release/VahidGarousi/Fetchly?label=download)](https://github.com/VahidGarousi/Fetchly/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-A calm, fast, open-source **YouTube video, playlist & MP3 downloader** for **Omarchy / Arch**, **Ubuntu / Pop!_OS**, **macOS**, **Android**, and **CLI** — built with Kotlin Multiplatform + Compose and a resumable Python engine.
+A calm, fast, open-source **YouTube, Instagram, TikTok, X & media downloader** for **Windows**, **Omarchy / Arch**, **Ubuntu / Pop!_OS**, **macOS**, **Android (standalone)**, and **CLI** — built with Kotlin Multiplatform + Compose and a resumable Python engine.
 
 - **[Download latest release →](https://github.com/VahidGarousi/Fetchly/releases/latest)**
-- **[Download page →](https://vahidgarousi.github.io/Fetchly/)**
+- **[Download & guide page →](https://vahidgarousi.github.io/Fetchly/)**
 - **[Changelog →](CHANGELOG.md)** · **[Release notes →](RELEASE_NOTES.md)** · **[Report a bug →](https://github.com/VahidGarousi/Fetchly/issues/new/choose)**
+
+---
+
+## Screenshots
+
+### Desktop (Windows, Linux, macOS)
+
+| Dark | Light |
+| --- | --- |
+| ![Fetchly Desktop Dark](docs/screenshots/desktop-home-dark.png) | ![Fetchly Desktop Light](docs/screenshots/desktop-home-light.png) |
+
+| Persian RTL (Vazirmatn) | In-App Self-Updater |
+| --- | --- |
+| ![Fetchly Desktop Persian RTL](docs/screenshots/desktop-persian-rtl.png) | ![Fetchly In-App Updater Progress](docs/screenshots/desktop-inapp-update.jpg) |
+
+![Fetchly Updates & Engine](docs/screenshots/desktop-updates.png)
+
+### Android (Standalone — No PC Required)
+
+| Dark | Light | Persian RTL (Vazirmatn) |
+| --- | --- | --- |
+| ![Fetchly Android Dark](docs/screenshots/android-home-dark.png) | ![Fetchly Android Light](docs/screenshots/android-home-light.png) | ![Fetchly Android Persian RTL](docs/screenshots/android-persian-rtl.png) |
 
 ---
 

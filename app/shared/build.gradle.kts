@@ -41,6 +41,11 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.swing)
             }
         }
+        named("desktopTest").configure {
+            dependencies {
+                implementation(compose.desktop.currentOs)
+            }
+        }
         androidMain.dependencies {
             implementation(libs.kotlinx.coroutines.android)
         }

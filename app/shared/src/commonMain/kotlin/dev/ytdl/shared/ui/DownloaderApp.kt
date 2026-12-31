@@ -100,7 +100,7 @@ fun DownloaderApp(
     val strings = stringsFor(state.settings.language, systemLanguageCode)
     val direction = if (strings.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
-    DownloaderTheme(palette = activePalette) {
+    DownloaderTheme(palette = activePalette, usePersianFont = strings.isRtl) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
@@ -1080,87 +1080,7 @@ private fun SimpleJobCard(
     }
     val statusText = statusParts.joinToString(" · ")
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(palette.surface)
-            .border(1.dp, palette.border, shape)
-            .then(
-                if (openablePath != null) Modifier.clickable {
-                    if (!PlatformActions.playFile(openablePath)) {
-                        onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
-                    }
-                } else Modifier
-            )
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // Real 16:9 thumbnail (falls back to clean media glyph)
-        ThumbnailImage(
-            url = job.resolvedThumbnailUrl,
-            fallbackGlyph = when (job.category) {
-                DownloadCategory.AUDIO -> "♪"
-                DownloadCategory.IMAGES -> "🖼"
-                DownloadCategory.PLAYLISTS -> "☰"
-                DownloadCategory.SUBTITLES -> "CC"
-                else -> "▶"
-            },
-            accentColor = accentColor,
-            bgColor = palette.surfaceElevated,
-            modifier = Modifier
-                .size(width = 88.dp, height = 52.dp)
-                .clip(RoundedCornerShape(9.dp)),
-        )
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = job.title.ifBlank { job.url },
-                color = palette.foreground,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (job.status != JobStatus.COMPLETED) {
-                LinearProgressIndicator(
-                    progress = { job.progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(palette.progressHeightDp.dp)
-                        .clip(CircleShape),
-                    color = accentColor,
-                    trackColor = palette.track,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = statusText,
-                    color = if (job.status == JobStatus.FAILED) palette.danger
-                    else if (job.status == JobStatus.COMPLETED) palette.success
-                    else palette.muted,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (job.status != JobStatus.COMPLETED) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = localizeDigits("$pct%", useFa),
-                        color = palette.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
-
-        // Clear, helpful actions per lifecycle state
+    val actionsContent: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1284,6 +1204,121 @@ private fun SimpleJobCard(
                 ) {
                     Text("✕", color = palette.dim, fontSize = 13.sp)
                 }
+            }
+        }
+    }
+
+    val infoBlock: @Composable (Modifier) -> Unit = { mod ->
+        Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = job.title.ifBlank { job.url },
+                color = palette.foreground,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (job.status != JobStatus.COMPLETED) {
+                LinearProgressIndicator(
+                    progress = { job.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(palette.progressHeightDp.dp)
+                        .clip(CircleShape),
+                    color = accentColor,
+                    trackColor = palette.track,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = statusText,
+                    color = if (job.status == JobStatus.FAILED) palette.danger
+                    else if (job.status == JobStatus.COMPLETED) palette.success
+                    else palette.muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (job.status != JobStatus.COMPLETED) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = localizeDigits("$pct%", useFa),
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+
+    val thumbBlock: @Composable () -> Unit = {
+        ThumbnailImage(
+            url = job.resolvedThumbnailUrl,
+            fallbackGlyph = when (job.category) {
+                DownloadCategory.AUDIO -> "♪"
+                DownloadCategory.IMAGES -> "🖼"
+                DownloadCategory.PLAYLISTS -> "☰"
+                DownloadCategory.SUBTITLES -> "CC"
+                else -> "▶"
+            },
+            accentColor = accentColor,
+            bgColor = palette.surfaceElevated,
+            modifier = Modifier
+                .size(width = 88.dp, height = 52.dp)
+                .clip(RoundedCornerShape(9.dp)),
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface)
+            .border(1.dp, palette.border, shape)
+            .then(
+                if (openablePath != null) Modifier.clickable {
+                    if (!PlatformActions.playFile(openablePath)) {
+                        onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
+                    }
+                } else Modifier
+            )
+            .padding(14.dp),
+    ) {
+        if (maxWidth < 520.dp) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    thumbBlock()
+                    infoBlock(Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    actionsContent()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                thumbBlock()
+                infoBlock(Modifier.weight(1f))
+                actionsContent()
             }
         }
     }
