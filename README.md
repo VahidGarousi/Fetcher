@@ -31,6 +31,15 @@ tar -xzf Fetchly-linux-x86_64.tar.gz
 ### macOS
 Download `Fetchly-*.dmg` from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest), open it, and drag **Fetchly** into **Applications**.
 
+### Windows
+Download `Fetchly-*.exe` (or `Fetchly-*.msi` / portable `Fetchly-windows-x86_64.zip`) from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest).
+1. Install Python 3.11+, [uv](https://docs.astral.sh/uv/), and `ffmpeg` (`winget install Gyan.FFmpeg`).
+2. Install the Fetchly engine once:
+   ```powershell
+   uv tool install git+https://github.com/VahidGarousi/Fetcher.git
+   ```
+3. Launch **Fetchly** — it connects to the local engine over `127.0.0.1:47890` and starts `ytdl daemon --tcp 127.0.0.1:47890` automatically.
+
 ### Android (Companion App)
 Download `androidApp-debug.apk` from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest):
 1. Enable installing apps from unknown sources and install the APK.

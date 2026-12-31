@@ -952,6 +952,7 @@ def daemon(
     )
     from ytdl.queue_store import QueueStore
 
+    import socketserver
     import threading
 
     store = QueueStore(db_path or default_queue_db_path(), recover_inflight=True)
@@ -965,6 +966,8 @@ def daemon(
     worker = QueueWorker(store)
     worker.start()
     unix_target: Path | None = None
+    if tcp is None and not hasattr(socketserver, "UnixStreamServer"):
+        tcp = "127.0.0.1:47890"
     if tcp:
         host, port_s = tcp.rsplit(":", 1)
         server = serve_tcp(host.strip(), int(port_s.strip()), service)

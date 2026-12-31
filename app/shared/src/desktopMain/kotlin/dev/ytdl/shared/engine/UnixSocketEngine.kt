@@ -22,6 +22,8 @@ import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.ByteBuffer
@@ -30,10 +32,12 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Path
 
 /**
- * JVM/Desktop NDJSON client talking directly to ytdl-daemon's Unix domain socket.
+ * JVM/Desktop NDJSON client talking to ytdl-daemon over a Unix domain socket
+ * (Linux/macOS) or loopback TCP socket (Windows).
  */
 class UnixSocketEngine(
     private val socketPath: Path = defaultSocketPath(),
+    private val tcpEndpoint: Pair<String, Int>? = null,
 ) : DownloaderEngine {
 
     private fun escapeJson(value: String): String =
@@ -52,32 +56,52 @@ class UnixSocketEngine(
             append('"')
         }
 
+    private fun sendUnixLine(line: String): String {
+        val address = UnixDomainSocketAddress.of(socketPath)
+        return SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
+            channel.connect(address)
+            val outBuf = ByteBuffer.wrap(line.toByteArray(StandardCharsets.UTF_8))
+            while (outBuf.hasRemaining()) channel.write(outBuf)
+
+            val bytesOut = java.io.ByteArrayOutputStream()
+            val inBuf = ByteBuffer.allocate(16384)
+            while (true) {
+                inBuf.clear()
+                val read = channel.read(inBuf)
+                if (read <= 0) break
+                inBuf.flip()
+                val arr = ByteArray(read)
+                inBuf.get(arr)
+                val nl = arr.indexOf('\n'.code.toByte())
+                if (nl >= 0) {
+                    bytesOut.write(arr, 0, nl)
+                    break
+                }
+                bytesOut.write(arr)
+            }
+            bytesOut.toString(StandardCharsets.UTF_8)
+        }
+    }
+
+    private fun sendTcpLine(host: String, port: Int, line: String): String {
+        return Socket().use { socket ->
+            socket.connect(InetSocketAddress(host, port), TCP_CONNECT_TIMEOUT_MS)
+            socket.soTimeout = TCP_READ_TIMEOUT_MS
+            val out = socket.getOutputStream()
+            out.write(line.toByteArray(StandardCharsets.UTF_8))
+            out.flush()
+            val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
+            input.readLine() ?: error("Empty response from daemon at $host:$port")
+        }
+    }
+
     private suspend fun rpc(method: String, paramsJson: String = "{}"): Map<String, Any?> =
         withContext(Dispatchers.IO) {
-            val address = UnixDomainSocketAddress.of(socketPath)
-            val raw = SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
-                channel.connect(address)
-                val line = """{"id":1,"method":${escapeJson(method)},"params":$paramsJson}""" + "\n"
-                val outBuf = ByteBuffer.wrap(line.toByteArray(StandardCharsets.UTF_8))
-                while (outBuf.hasRemaining()) channel.write(outBuf)
-
-                val bytesOut = java.io.ByteArrayOutputStream()
-                val inBuf = ByteBuffer.allocate(16384)
-                while (true) {
-                    inBuf.clear()
-                    val read = channel.read(inBuf)
-                    if (read <= 0) break
-                    inBuf.flip()
-                    val arr = ByteArray(read)
-                    inBuf.get(arr)
-                    val nl = arr.indexOf('\n'.code.toByte())
-                    if (nl >= 0) {
-                        bytesOut.write(arr, 0, nl)
-                        break
-                    }
-                    bytesOut.write(arr)
-                }
-                bytesOut.toString(StandardCharsets.UTF_8)
+            val line = """{"id":1,"method":${escapeJson(method)},"params":$paramsJson}""" + "\n"
+            val raw = if (tcpEndpoint != null) {
+                sendTcpLine(tcpEndpoint.first, tcpEndpoint.second, line)
+            } else {
+                sendUnixLine(line)
             }
             val parsed = MiniJson.parse(raw)
             @Suppress("UNCHECKED_CAST")
@@ -378,6 +402,21 @@ class UnixSocketEngine(
     }
 
     companion object {
+        const val DEFAULT_TCP_HOST = "127.0.0.1"
+        const val DEFAULT_TCP_PORT = 47890
+        private const val TCP_CONNECT_TIMEOUT_MS = 3000
+        private const val TCP_READ_TIMEOUT_MS = 15000
+
+        fun isWindows(): Boolean =
+            System.getProperty("os.name").orEmpty().lowercase().contains("win")
+
+        fun forCurrentOs(): UnixSocketEngine =
+            if (isWindows()) {
+                UnixSocketEngine(tcpEndpoint = DEFAULT_TCP_HOST to DEFAULT_TCP_PORT)
+            } else {
+                UnixSocketEngine()
+            }
+
         fun defaultSocketPath(): Path {
             val runtime = System.getenv("XDG_RUNTIME_DIR")
             if (!runtime.isNullOrBlank()) return Path.of(runtime, "ytdl.sock")

@@ -21,6 +21,11 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 private fun crashFile(): File {
+    if (UnixSocketEngine.isWindows()) {
+        val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
+            ?: File(System.getProperty("user.home"), "AppData/Local").absolutePath
+        return File(localAppData, "Fetchly/last-crash.txt")
+    }
     val home = System.getProperty("user.home").orEmpty()
     return File(home, ".local/state/ytdl/last-crash.txt")
 }
@@ -39,7 +44,7 @@ fun main() {
 
     application {
         val scope = rememberCoroutineScope()
-        val engine = remember { UnixSocketEngine() }
+        val engine = remember { UnixSocketEngine.forCurrentOs() }
         val initialSettings = remember { UiPrefs.load() }
         val previousCrash = remember {
             val f = crashFile()

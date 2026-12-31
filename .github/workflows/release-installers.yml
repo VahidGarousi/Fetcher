@@ -72,9 +72,40 @@ jobs:
           name: fetchly-macos-dmg
           path: app/desktopApp/build/compose/binaries/main/dmg/*.dmg
 
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Windows .exe, .msi, and portable bundle
+        run: .\gradlew.bat :desktopApp:packageExe :desktopApp:packageMsi :desktopApp:createDistributable
+      - name: Archive portable Windows bundle
+        shell: pwsh
+        run: Compress-Archive -Path app\desktopApp\build\compose\binaries\main\app\* -DestinationPath Fetchly-windows-x86_64.zip -Force
+      - name: Dump jpackage stderr on failure
+        if: failure()
+        shell: pwsh
+        run: Get-Content app\desktopApp\build\compose\logs\*\*-err.txt -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fetchly-windows-exe
+          path: app/desktopApp/build/compose/binaries/main/exe/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fetchly-windows-msi
+          path: app/desktopApp/build/compose/binaries/main/msi/*.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fetchly-windows-portable
+          path: Fetchly-windows-x86_64.zip
+
   publish-release:
     if: always() && startsWith(github.ref, 'refs/tags/v') && needs.android-apk.result == 'success' && needs.linux-packages.result == 'success'
-    needs: [android-apk, linux-packages, macos-dmg]
+    needs: [android-apk, linux-packages, macos-dmg, windows-installer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

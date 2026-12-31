@@ -426,9 +426,12 @@ def _make_handler(service: DaemonService) -> type[socketserver.StreamRequestHand
     return _NDJSONHandler
 
 
-class UnixDaemonServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    daemon_threads = True
-    allow_reuse_address = True
+if hasattr(socketserver, "UnixStreamServer"):
+    class UnixDaemonServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+        allow_reuse_address = True
+else:
+    UnixDaemonServer = None  # type: ignore[assignment,misc]
 
 
 class TcpDaemonServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -436,14 +439,19 @@ class TcpDaemonServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
 
 
-def serve_unix(socket_path: Path, service: DaemonService) -> UnixDaemonServer:
+def serve_unix(socket_path: Path, service: DaemonService) -> socketserver.BaseServer:
     """Create and bind a private ``0600`` Unix domain socket daemon server."""
+    if UnixDaemonServer is None:
+        raise NotImplementedError(
+            "Unix domain sockets are not supported on this platform; use --tcp instead."
+        )
     socket_path = Path(socket_path)
     socket_path.parent.mkdir(parents=True, exist_ok=True)
     if socket_path.exists():
         socket_path.unlink()
     server = UnixDaemonServer(str(socket_path), _make_handler(service))
-    os.chmod(socket_path, 0o600)
+    if os.name == "posix":
+        os.chmod(socket_path, 0o600)
     return server
 
 

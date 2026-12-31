@@ -23,7 +23,13 @@ compose.desktop {
     application {
         mainClass = "dev.ytdl.desktop.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.AppImage, TargetFormat.Deb, TargetFormat.Dmg)
+            targetFormats(
+                TargetFormat.AppImage,
+                TargetFormat.Deb,
+                TargetFormat.Dmg,
+                TargetFormat.Msi,
+                TargetFormat.Exe,
+            )
             packageName = "Fetchly"
             packageVersion = "1.0.0"
             description = "Simple, fast YouTube & media downloader with smart format selection and in-app GitHub updates"
@@ -36,6 +42,13 @@ compose.desktop {
             macOS {
                 bundleID = "dev.fetchly.app"
                 dockName = "Fetchly"
+            }
+            windows {
+                menuGroup = "Fetchly"
+                shortcut = true
+                dirChooser = true
+                perUserInstall = true
+                upgradeUuid = "58edc595-ddbe-4e80-8878-8d9d18a629a7"
             }
         }
     }
