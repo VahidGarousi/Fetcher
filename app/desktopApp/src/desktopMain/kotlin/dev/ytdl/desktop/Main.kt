@@ -15,6 +15,7 @@ import dev.ytdl.shared.mvi.DownloaderStore
 import dev.ytdl.shared.theme.OmarchyPaletteReader
 import dev.ytdl.shared.ui.DownloaderApp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 fun main() = application {
     val scope = rememberCoroutineScope()
@@ -25,6 +26,7 @@ fun main() = application {
     val sysLang = remember { OmarchyPaletteReader.readSystemLanguage() }
 
     LaunchedEffect(Unit) {
+        DaemonLauncher.ensureRunning(engine)
         store.dispatch(DownloaderIntent.Refresh)
     }
 
@@ -37,12 +39,21 @@ fun main() = application {
 
     Window(
         onCloseRequest = ::exitApplication,
-        title = "ytdl",
-        state = rememberWindowState(width = 1040.dp, height = 680.dp),
+        title = "Fetchly",
+        state = rememberWindowState(width = 1080.dp, height = 720.dp),
     ) {
         DownloaderApp(
             state = state,
-            onIntent = store::dispatch,
+            onIntent = { intent ->
+                if (intent == DownloaderIntent.Refresh && !state.daemonConnected) {
+                    scope.launch {
+                        DaemonLauncher.ensureRunning(engine)
+                        store.dispatch(DownloaderIntent.Refresh)
+                    }
+                } else {
+                    store.dispatch(intent)
+                }
+            },
             palette = palette,
             systemLanguageCode = sysLang,
         )

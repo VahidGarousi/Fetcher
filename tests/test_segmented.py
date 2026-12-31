@@ -16,10 +16,13 @@ def test_classify_category() -> None:
     assert classify_category("https://example.com/movie.mp4?token=1") == "video"
     assert classify_category("song.opus") == "audio"
     assert classify_category("captions.fa.srt") == "subtitles"
-    assert classify_category("bundle.tar.gz") == "archives"
-    assert classify_category("manual.pdf") == "documents"
-    assert classify_category("app.AppImage") == "programs"
-    assert classify_category("https://example.com/file") == "other"
+    assert classify_category("https://www.youtube.com/playlist?list=PL123") == "playlists"
+    assert classify_category("https://www.youtube.com/watch?v=abc&list=PL123") == "playlists"
+    # Legacy/non-media inputs normalize safely to video instead of generic file categories.
+    assert classify_category("bundle.tar.gz") == "video"
+    assert classify_category("manual.pdf") == "video"
+    assert classify_category("app.AppImage") == "video"
+    assert classify_category("https://example.com/file") == "video"
 
 
 def test_plan_segments_covers_exact_range() -> None:

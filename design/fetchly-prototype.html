@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fetchly — Simple, Calm Downloader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0C0F16;
+      --surface: #141923;
+      --elevated: #1C2331;
+      --border: #262F42;
+      --fg: #F1F5F9;
+      --muted: #94A3B8;
+      --dim: #64748B;
+      --accent: #6366F1;
+      --accent-hover: #4F46E5;
+      --accent-soft: #1E2444;
+      --success: #10B981;
+      --success-soft: #102B24;
+      --warning: #F59E0B;
+      --warning-soft: #2E2311;
+      --danger: #EF4444;
+      --danger-soft: #2D171A;
+      --playlist: #A855F7;
+      --playlist-soft: #271A38;
+      --track: #252E40;
+      --proto-bg: #080A0F;
+      --overlay-bg: rgba(7, 9, 13, 0.78);
+      --font: "Inter", system-ui, -apple-system, sans-serif;
+    }
+    html[data-theme="light"] {
+      --bg: #F4F6FA;
+      --surface: #FFFFFF;
+      --elevated: #F1F5F9;
+      --border: #E2E8F0;
+      --fg: #0F172A;
+      --muted: #475569;
+      --dim: #64748B;
+      --accent: #4F46E5;
+      --accent-hover: #4338CA;
+      --accent-soft: #EEF2FF;
+      --success: #059669;
+      --success-soft: #ECFDF5;
+      --warning: #D97706;
+      --warning-soft: #FFFBEB;
+      --danger: #DC2626;
+      --danger-soft: #FEF2F2;
+      --playlist: #9333EA;
+      --playlist-soft: #FAF5FF;
+      --track: #E2E8F0;
+      --proto-bg: #E8ECF4;
+      --overlay-bg: rgba(15, 23, 42, 0.45);
+    }
+    html[data-theme="light"] .nav-btn.active .cnt,
+    html[data-theme="light"] .proto-btn.active,
+    html[data-theme="light"] .act-btn.primary,
+    html[data-theme="light"] .mob-tab.active,
+    html[data-theme="light"] .choice.selected .choice-size,
+    html[data-theme="light"] .try-link,
+    html[data-theme="light"] .set-sec-title { color: var(--accent); }
+    html[data-theme="light"] .pill-pl { color: var(--playlist); }
+    html[data-theme="light"] .card,
+    html[data-theme="light"] .paste-box { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05); }
+    html[data-theme="light"] .modal { box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18); }
+    html[data-theme="light"] .proto-bar strong { color: var(--fg) !important; }
+    html[data-theme="light"] .toggle::after { box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+    html[data-theme="light"] .card-status span[style*="#FCA5A5"] { color: var(--danger) !important; }
+    html[data-theme="light"] span[style*="#A5B4FC"] { color: var(--accent) !important; }
+    html[data-theme="light"] #setSpeedLbl { color: var(--accent) !important; }
+    html[dir="rtl"] { --font: "Vazirmatn", "Inter", system-ui, sans-serif; }
+
+    /* ── Custom Theme: DocBox (Warm Paper & Terracotta, Caprasimo + Figtree) ── */
+    html[data-style="docbox"] {
+      --font: "Figtree", system-ui, -apple-system, sans-serif;
+      --font-display: "Caprasimo", "Figtree", serif;
+    }
+    html[data-style="docbox"][dir="rtl"] {
+      --font: "Vazirmatn", "Figtree", system-ui, sans-serif;
+      --font-display: "Vazirmatn", system-ui, sans-serif;
+    }
+    html[data-style="docbox"][data-theme="light"] {
+      --bg: #F5EAD8;
+      --surface: #FBF6EE;
+      --elevated: #EBDDC5;
+      --border: #D4C6AE;
+      --fg: #201E1D;
+      --muted: #5E564A;
+      --dim: #6A6155;
+      --accent: #8C491A;
+      --accent-hover: #643312;
+      --accent-soft: #FFDCC4;
+      --success: #56633F;
+      --success-soft: #DBE7C4;
+      --warning: #7A570B;
+      --warning-soft: #F6E2B0;
+      --danger: #A33627;
+      --danger-soft: #FFDAD3;
+      --playlist: #4A5D84;
+      --playlist-soft: #DBE3F5;
+      --track: #DAC8A9;
+      --proto-bg: #E3D3B7;
+      --overlay-bg: rgba(32, 30, 29, 0.45);
+    }
+    html[data-style="docbox"][data-theme="dark"] {
+      --bg: #191714;
+      --surface: #28241F;
+      --elevated: #312C27;
+      --border: #433C35;
+      --fg: #F2EADF;
+      --muted: #C2B8A8;
+      --dim: #9E9485;
+      --accent: #F6A06B;
+      --accent-hover: #E88B52;
+      --accent-soft: #5C2F12;
+      --success: #B4C597;
+      --success-soft: #3A4529;
+      --warning: #E8BB5A;
+      --warning-soft: #4A3810;
+      --danger: #FF8F7A;
+      --danger-soft: #5C1F15;
+      --playlist: #A9B8D8;
+      --playlist-soft: #2F3A52;
+      --track: #3B352F;
+      --proto-bg: #141210;
+      --overlay-bg: rgba(0, 0, 0, 0.6);
+    }
+    html[data-style="docbox"] .brand-name,
+    html[data-style="docbox"] .hero-title,
+    html[data-style="docbox"] .list-title {
+      font-family: var(--font-display);
+      font-weight: 400;
+      letter-spacing: -0.2px;
+    }
+    html[data-style="docbox"][dir="rtl"] .hero-title,
+    html[data-style="docbox"][dir="rtl"] .list-title { font-weight: 800; letter-spacing: 0; }
+    html[data-style="docbox"] .card,
+    html[data-style="docbox"] .paste-box,
+    html[data-style="docbox"] .set-sec { border-radius: 18px; }
+    html[data-style="docbox"] .modal { border-radius: 26px; }
+    html[data-style="docbox"] .logo { background: var(--accent); color: #FFF8F1; border-radius: 12px; }
+    html[data-style="docbox"][data-theme="dark"] .logo { color: #3B1F0C; }
+    html[data-style="docbox"][data-theme="dark"] .btn-primary,
+    html[data-style="docbox"][data-theme="dark"] .lang-opt.active { color: #3B1F0C; }
+    html[data-style="docbox"] .btn-primary,
+    html[data-style="docbox"] .lang-opt.active { font-weight: 700; }
+    html[data-style="docbox"] .nav-btn.active .cnt,
+    html[data-style="docbox"] .proto-btn.active,
+    html[data-style="docbox"] .act-btn.primary,
+    html[data-style="docbox"] .mob-tab.active,
+    html[data-style="docbox"] .choice.selected .choice-size,
+    html[data-style="docbox"] .try-link,
+    html[data-style="docbox"] .set-sec-title { color: var(--accent); }
+    html[data-style="docbox"][data-theme="dark"] .nav-btn.active .cnt,
+    html[data-style="docbox"][data-theme="dark"] .act-btn.primary { color: #FFDCC6; }
+    html[data-style="docbox"][data-theme="light"] .nav-btn.active .cnt,
+    html[data-style="docbox"][data-theme="light"] .act-btn.primary { color: #643312; }
+    html[data-style="docbox"] .proto-bar strong { color: var(--fg) !important; }
+    html[data-style="docbox"] span[style*="#A5B4FC"] { color: var(--accent) !important; }
+    html[data-style="docbox"] #setSpeedLbl { color: var(--accent) !important; }
+    html[data-style="docbox"] .pill-pl { color: var(--playlist); }
+    html[data-style="docbox"][data-theme="dark"] .card-status span[style*="#FCA5A5"] { color: #FF8F7A !important; }
+    html[data-style="docbox"][data-theme="light"] .card-status span[style*="#FCA5A5"] { color: #A33627 !important; }
+    html[data-style="docbox"] .choice.selected .choice-icon { background: var(--accent-soft); }
+    html[data-style="docbox"] .thumb { border-radius: 12px; }
+    html[data-style="docbox"] .bar { height: 8px; }
+
+    .theme-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .theme-card {
+      display: flex; flex-direction: column; gap: 8px; padding: 11px 12px;
+      border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface);
+      cursor: pointer; text-align: start; transition: all 0.14s;
+    }
+    .theme-card.active { border-color: var(--accent); background: var(--accent-soft); }
+    .theme-dots { display: flex; gap: 5px; }
+    .theme-dot { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(128,128,128,0.28); }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font); overflow: hidden; }
+    button, input, select { font-family: inherit; color: inherit; }
+
+    /* Tiny prototype switcher */
+    .proto-bar {
+      height: 36px; background: var(--proto-bg); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+      font-size: 11.5px; color: var(--muted); gap: 10px;
+    }
+    .proto-group { display: flex; align-items: center; gap: 6px; }
+    .proto-btn {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .proto-btn:hover { color: var(--fg); }
+    .proto-btn.active { background: var(--accent-soft); border-color: var(--accent); color: #A5B4FC; }
+
+    .app-shell { height: calc(100vh - 36px); display: flex; }
+    .app-shell.mobile-mode { justify-content: center; align-items: center; background: #07090D; }
+    .app-shell.mobile-mode .desktop { display: none; }
+    .app-shell.mobile-mode .mobile { display: flex; }
+
+    /* ── DESKTOP ── */
+    .desktop { display: flex; width: 100%; height: 100%; }
+    .sidebar {
+      width: 236px; flex-shrink: 0;
+      background: var(--surface); border-inline-end: 1px solid var(--border);
+      padding: 22px 14px 16px; display: flex; flex-direction: column; gap: 18px;
+    }
+    .quick-ctrl {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 10px; border-radius: 12px;
+      background: var(--bg); border: 1px solid var(--border);
+    }
+    .qc-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: var(--muted);
+    }
+    .qc-row select {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 7px;
+      padding: 4px 7px; font-size: 11.5px; font-weight: 600; color: var(--fg);
+      outline: none; cursor: pointer; max-width: 122px;
+    }
+    .qc-row select:hover { border-color: #3B4761; }
+    .settings-link {
+      display: flex; align-items: center; gap: 9px;
+      padding: 9px 10px; border-radius: 9px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-size: 13px; font-weight: 500;
+      cursor: pointer; width: 100%; text-align: start;
+    }
+    .settings-link:hover { background: rgba(255,255,255,0.04); color: var(--fg); }
+    .speed-range { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .set-sec {
+      display: flex; flex-direction: column; gap: 10px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    }
+    .set-sec-title { font-size: 11.5px; font-weight: 700; color: #A5B4FC; letter-spacing: 0.3px; }
+    .set-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 13px;
+    }
+    .set-row .sub { font-size: 11.5px; color: var(--dim); margin-top: 1px; }
+    .set-row select, .set-row input[type="text"] {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 12.5px; color: var(--fg); outline: none; min-width: 190px;
+    }
+    .toggle {
+      width: 38px; height: 22px; border-radius: 999px; border: none;
+      background: var(--track); position: relative; cursor: pointer; flex-shrink: 0; transition: background 0.15s;
+    }
+    .toggle::after {
+      content: ""; position: absolute; top: 3px; inset-inline-start: 3px;
+      width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s;
+    }
+    .toggle.on { background: var(--accent); }
+    .toggle.on::after { transform: translateX(16px); }
+    html[dir="rtl"] .toggle.on::after { transform: translateX(-16px); }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+    .logo {
+      width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+      background: linear-gradient(135deg, #6366F1, #4F46E5);
+      display: grid; place-items: center; color: #fff;
+    }
+    .brand-name { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
+    .brand-sub { font-size: 11px; color: var(--success); display: flex; align-items: center; gap: 5px; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+    .nav { display: flex; flex-direction: column; gap: 4px; }
+    .nav-btn {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 10px; border: none;
+      background: transparent; color: var(--muted); cursor: pointer;
+      font-size: 13.5px; font-weight: 500; text-align: start; transition: all 0.14s;
+    }
+    .nav-btn:hover { background: rgba(255,255,255,0.04); color: var(--fg); }
+    .nav-btn.active { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
+    .nav-btn .lbl { flex: 1; }
+    .nav-btn .cnt { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+    .nav-btn.active .cnt { color: #A5B4FC; }
+
+    .spacer { flex: 1; }
+    .lang-switch {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+      padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border);
+    }
+    .lang-opt {
+      border: none; background: transparent; color: var(--muted);
+      padding: 6px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .lang-opt.active { background: var(--accent); color: #fff; }
+
+    /* Main column — airy, calm, max-width centered! */
+    .main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; padding: 36px 28px 32px; }
+    .container { width: 100%; max-width: 780px; display: flex; flex-direction: column; gap: 22px; }
+
+    /* Hero paste card — ONE obvious action */
+    .hero { display: flex; flex-direction: column; gap: 10px; }
+    .hero-title { font-size: 24px; font-weight: 700; letter-spacing: -0.4px; }
+    .hero-sub { font-size: 14px; color: var(--muted); }
+    .paste-box {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 14px; padding: 8px 8px 8px 16px; transition: border-color 0.15s;
+    }
+    html[dir="rtl"] .paste-box { padding: 8px 16px 8px 8px; }
+    .paste-box:focus-within { border-color: var(--accent); }
+    .paste-input {
+      flex: 1; background: transparent; border: none; outline: none;
+      font-size: 14.5px; color: var(--fg); min-width: 0;
+    }
+    .paste-input::placeholder { color: var(--dim); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      border: 1px solid transparent; border-radius: 10px;
+      padding: 10px 18px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+      transition: all 0.14s; white-space: nowrap;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-soft { background: var(--elevated); border-color: var(--border); color: var(--fg); }
+    .btn-soft:hover { border-color: #3B4761; }
+    .btn-ghost { background: transparent; color: var(--muted); padding: 7px 10px; font-size: 12.5px; }
+    .btn-ghost:hover { color: var(--fg); background: rgba(255,255,255,0.04); }
+
+    .try-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); padding: 0 4px; flex-wrap: wrap; }
+    .try-link {
+      background: none; border: none; color: #A5B4FC; cursor: pointer;
+      font-size: 12px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px;
+    }
+    .try-link:hover { color: #C7D2FE; }
+
+    /* Calm list header */
+    .list-hdr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+    .list-title { font-size: 15px; font-weight: 700; margin-inline-end: 6px; }
+    .chip {
+      border: 1px solid var(--border); background: transparent; color: var(--muted);
+      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .chip:hover { color: var(--fg); }
+    .chip.active { background: var(--elevated); border-color: #3B4761; color: var(--fg); font-weight: 600; }
+
+    /* Simple, friendly cards */
+    .cards { display: flex; flex-direction: column; gap: 10px; }
+    .card {
+      display: flex; align-items: center; gap: 14px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px; transition: border-color 0.14s;
+    }
+    .card:hover { border-color: #334059; }
+    .thumb {
+      width: 104px; height: 60px; border-radius: 9px; flex-shrink: 0;
+      display: grid; place-items: center; position: relative; font-size: 18px; color: rgba(255,255,255,0.85);
+    }
+    .dur {
+      position: absolute; bottom: 4px; inset-inline-end: 4px;
+      background: rgba(0,0,0,0.75); font-size: 9.5px; font-weight: 600;
+      padding: 1px 5px; border-radius: 4px; font-variant-numeric: tabular-nums;
+    }
+    .card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+    .card-title { font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-status { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--muted); gap: 10px; }
+    .bar { height: 6px; background: var(--track); border-radius: 999px; overflow: hidden; }
+    .bar > div { height: 100%; border-radius: 999px; transition: width 0.3s; }
+
+    .act-btn {
+      padding: 8px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--elevated); color: var(--fg);
+      cursor: pointer; flex-shrink: 0; white-space: nowrap;
+    }
+    .act-btn:hover { border-color: #475569; }
+    .act-btn.primary { background: var(--accent-soft); border-color: rgba(99,102,241,0.45); color: #C7D2FE; }
+    .act-btn.success { background: var(--success-soft); border-color: rgba(16,185,129,0.4); color: var(--success); }
+    .act-btn.warn { background: var(--warning-soft); border-color: rgba(245,158,11,0.4); color: var(--warning); }
+    .x-btn {
+      width: 30px; height: 30px; border-radius: 8px; border: none; background: transparent;
+      color: var(--dim); cursor: pointer; font-size: 14px; flex-shrink: 0;
+    }
+    .x-btn:hover { background: var(--danger-soft); color: var(--danger); }
+
+    .empty {
+      padding: 52px 20px; text-align: center; color: var(--muted);
+      border: 1px dashed var(--border); border-radius: 14px; font-size: 14px;
+    }
+
+    /* ── MODAL (Single Video & Playlist) ── */
+    .overlay {
+      position: fixed; inset: 0; z-index: 40;
+      background: var(--overlay-bg); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .overlay.open { display: flex; }
+    .modal {
+      width: 580px; max-width: 100%; max-height: calc(100vh - 40px);
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; overflow: hidden; display: flex; flex-direction: column;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.6);
+    }
+    .modal.wide { width: 860px; }
+    .modal.split-open { width: 980px; }
+
+    .m-hdr {
+      display: flex; align-items: center; gap: 14px;
+      padding: 18px 22px; border-bottom: 1px solid var(--border);
+    }
+    .m-body { padding: 20px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .m-ftr {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 16px 22px; background: var(--elevated); border-top: 1px solid var(--border);
+    }
+
+    /* 3 big ELI5 choice cards */
+    .choice-list { display: flex; flex-direction: column; gap: 10px; }
+    .choice {
+      display: flex; align-items: center; gap: 14px;
+      padding: 14px 16px; border-radius: 12px;
+      background: var(--bg); border: 1.5px solid var(--border);
+      cursor: pointer; text-align: start; transition: all 0.14s; width: 100%;
+    }
+    .choice:hover { border-color: #3A4660; }
+    .choice.selected { background: var(--accent-soft); border-color: var(--accent); }
+    .choice-icon {
+      width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0;
+      background: var(--elevated); display: grid; place-items: center; font-size: 18px;
+    }
+    .choice.selected .choice-icon { background: rgba(99,102,241,0.22); }
+    .choice-title { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .choice-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .choice-size { font-size: 12.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; margin-inline-start: auto; }
+    .choice.selected .choice-size { color: #C7D2FE; }
+    .pill {
+      font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: var(--success-soft); color: var(--success);
+    }
+    .pill-pl { background: var(--playlist-soft); color: #D8B4FE; }
+
+    /* Simple toggle row */
+    .check-row {
+      display: flex; align-items: center; gap: 10px; cursor: pointer;
+      font-size: 13.5px; color: var(--fg); padding: 4px 2px; user-select: none;
+    }
+    .chk {
+      width: 19px; height: 19px; border-radius: 5px; flex-shrink: 0;
+      border: 1.5px solid var(--dim); background: var(--bg);
+      display: grid; place-items: center; color: #fff; font-size: 11.5px; font-weight: 700;
+    }
+    .chk.on { background: var(--accent); border-color: var(--accent); }
+
+    /* Progressive disclosure drawer */
+    .more-toggle {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: none; border: none; color: var(--muted); cursor: pointer;
+      font-size: 12.5px; font-weight: 600; padding: 4px 2px; align-self: flex-start;
+    }
+    .more-toggle:hover { color: var(--fg); }
+    .more-panel {
+      display: none; flex-direction: column; gap: 10px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+      font-size: 12.5px;
+    }
+    .more-panel.open { display: flex; }
+    .kv-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .kv-row label { color: var(--muted); }
+    .kv-row select {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 12px; outline: none;
+    }
+
+    /* Playlist split */
+    .pl-bar {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 12px 22px; background: var(--bg); border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .pl-split { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+    .pl-list { flex: 1; overflow-y: auto; padding: 14px 20px; display: flex; flex-direction: column; gap: 8px; }
+    .pl-row {
+      display: flex; align-items: center; gap: 12px;
+      padding: 11px 13px; border-radius: 11px;
+      background: var(--elevated); border: 1.5px solid transparent; cursor: pointer; transition: all 0.12s;
+    }
+    .pl-row:hover { border-color: #36415B; }
+    .pl-row.active { background: var(--accent-soft); border-color: var(--accent); }
+    .pl-row.saved { opacity: 0.5; background: var(--bg); }
+    .pl-detail {
+      width: 390px; flex-shrink: 0; background: var(--bg);
+      border-inline-start: 1px solid var(--border);
+      display: none; flex-direction: column; overflow: hidden;
+    }
+    .pl-detail.open { display: flex; }
+    .pl-d-hdr {
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface);
+      font-size: 13px; font-weight: 600;
+    }
+    .pl-d-body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .pl-d-ftr { padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface); display: flex; gap: 8px; justify-content: flex-end; }
+
+    /* Mobile preview */
+    .mobile {
+      display: none; width: 390px; height: min(812px, calc(100vh - 56px));
+      border-radius: 32px; border: 2px solid var(--border); background: var(--bg);
+      flex-direction: column; overflow: hidden; box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+    }
+    .mob-hdr { display: flex; align-items: center; gap: 10px; padding: 18px 18px 12px; }
+    .mob-body { flex: 1; overflow-y: auto; padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .mob-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--surface); padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
+    .mob-tab { border: none; background: transparent; color: var(--muted); padding: 8px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .mob-tab.active { background: var(--accent-soft); color: #C7D2FE; }
+
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(16px);
+      background: var(--elevated); border: 1px solid var(--success); color: var(--fg);
+      padding: 10px 18px; border-radius: 12px; font-size: 13px; font-weight: 600;
+      opacity: 0; pointer-events: none; transition: all 0.2s; z-index: 90;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="proto-bar">
+    <div class="proto-group">
+      <strong style="color:#F1F5F9;">Fetchly · Simple UX</strong>
+      <button class="proto-btn active" id="vDesk" onclick="setViewport('desktop')">Desktop</button>
+      <button class="proto-btn" id="vMob" onclick="setViewport('mobile')">Android</button>
+      <span style="opacity:0.4;">|</span>
+      <button class="proto-btn active" id="pStyleFetchly" onclick="setStyle('fetchly')">Fetchly Theme</button>
+      <button class="proto-btn" id="pStyleDocbox" onclick="setStyle('docbox')">DocBox Theme</button>
+    </div>
+    <div class="proto-group">
+      <button class="proto-btn" onclick="setTheme(S.theme==='dark'?'light':'dark')" id="pThemeBtn">☀ Light</button>
+      <button class="proto-btn" onclick="openSingle()">Try Single Video</button>
+      <button class="proto-btn" onclick="openPlaylist(false)">Try Playlist</button>
+    </div>
+  </div>
+
+  <div class="app-shell" id="shell">
+    <!-- DESKTOP -->
+    <div class="desktop">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="logo">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          </div>
+          <div>
+            <div class="brand-name">Fetchly</div>
+            <div class="brand-sub"><span class="dot"></span><span data-i="ready">Ready</span></div>
+          </div>
+        </div>
+
+        <nav class="nav" id="sideNav"></nav>
+
+        <div class="spacer"></div>
+
+        <!-- Always 1 click away, zero jargon -->
+        <div class="quick-ctrl">
+          <div class="qc-row">
+            <span data-i="speedLabel">⚡ Speed</span>
+            <select id="sideSpeed" onchange="setSpeed(this.value)">
+              <option value="0">Full speed</option>
+              <option value="1">1 MB/s</option>
+              <option value="2">2 MB/s</option>
+              <option value="5">5 MB/s</option>
+              <option value="10">10 MB/s</option>
+            </select>
+          </div>
+          <div class="qc-row">
+            <span data-i="whenDoneLabel">✓ When done</span>
+            <select id="sideDone" onchange="setWhenDone(this.value)">
+              <option value="notify">Notify me</option>
+              <option value="open">Open folder</option>
+              <option value="none">Do nothing</option>
+              <option value="sleep">Sleep PC</option>
+              <option value="shutdown">Shut down</option>
+            </select>
+          </div>
+        </div>
+
+        <button class="settings-link" onclick="openSettings()">
+          <span>⚙</span> <span data-i="settings">Settings</span>
+        </button>
+
+        <div class="lang-switch">
+          <button class="lang-opt active" id="sFetchly" onclick="setStyle('fetchly')">Fetchly</button>
+          <button class="lang-opt" id="sDocbox" onclick="setStyle('docbox')">DocBox</button>
+        </div>
+
+        <div class="lang-switch">
+          <button class="lang-opt active" id="tDark" onclick="setTheme('dark')" data-i="dark">☾ Dark</button>
+          <button class="lang-opt" id="tLight" onclick="setTheme('light')" data-i="light">☀ Light</button>
+        </div>
+
+        <div class="lang-switch">
+          <button class="lang-opt active" id="lEn" onclick="setLang('en')">EN</button>
+          <button class="lang-opt" id="lFa" onclick="setLang('fa')">فارسی</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="container">
+          <!-- ONE calm paste bar -->
+          <div class="hero">
+            <h1 class="hero-title" data-i="heroTitle">What do you want to save?</h1>
+            <p class="hero-sub" data-i="heroSub">Paste any YouTube video or playlist link. We'll sort out the rest.</p>
+            <div class="paste-box">
+              <input class="paste-input" id="urlInput" placeholder="https://youtube.com/..." />
+              <button class="btn btn-primary" onclick="smartGet()" data-i="getBtn">Get</button>
+            </div>
+            <div class="try-row">
+              <span data-i="tryLabel">Try a sample:</span>
+              <button class="try-link" onclick="tryUrl('single')" data-i="tryVideo">Single video</button>
+              <span>·</span>
+              <button class="try-link" onclick="tryUrl('playlist')" data-i="tryPlaylist">Playlist (6 videos)</button>
+            </div>
+          </div>
+
+          <!-- Simple list header -->
+          <div class="list-hdr">
+            <div class="list-title" id="listTitle">All downloads</div>
+            <button class="chip active" data-type="all" onclick="setType('all')" data-i="tAll">All</button>
+            <button class="chip" data-type="video" onclick="setType('video')" data-i="tVideos">Videos</button>
+            <button class="chip" data-type="audio" onclick="setType('audio')" data-i="tAudio">Audio</button>
+            <button class="chip" data-type="playlist" onclick="setType('playlist')" data-i="tPlaylists">Playlists</button>
+            <div class="spacer"></div>
+            <button class="btn btn-ghost" onclick="resumeAll()" data-i="resumeAll">Resume all</button>
+            <button class="btn btn-ghost" onclick="pauseAll()" data-i="pauseAll">Pause all</button>
+          </div>
+
+          <div class="cards" id="cards"></div>
+        </div>
+      </main>
+    </div>
+
+    <!-- MOBILE -->
+    <div class="mobile">
+      <div class="mob-hdr">
+        <div class="logo" style="width:32px;height:32px;">↓</div>
+        <div style="flex:1;">
+          <div style="font-weight:700;font-size:16px;">Fetchly</div>
+          <div class="brand-sub"><span class="dot"></span><span data-i="ready">Ready</span></div>
+        </div>
+        <button class="btn btn-ghost" id="mobThemeBtn" onclick="setTheme(S.theme==='dark'?'light':'dark')" title="Theme">☀</button>
+        <button class="btn btn-ghost" onclick="openSettings()" title="Settings">⚙</button>
+        <button class="btn btn-ghost" onclick="setLang(S.lang==='en'?'fa':'en')">🌐</button>
+      </div>
+      <div class="mob-body">
+        <div class="paste-box" style="padding:6px 6px 6px 12px;border-radius:12px;">
+          <input class="paste-input" style="font-size:13px;" placeholder="Paste a YouTube link…" />
+          <button class="btn btn-primary" style="padding:8px 14px;font-size:12.5px;" onclick="openSingle()" data-i="getBtn">Get</button>
+        </div>
+        <div class="mob-tabs" id="mobTabs"></div>
+        <div id="mobCards" style="display:flex;flex-direction:column;gap:9px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SINGLE VIDEO SHEET (ELI5 first, power options tucked away!) -->
+  <div class="overlay" id="singleModal" onclick="if(event.target===this) closeAll()">
+    <div class="modal">
+      <div class="m-hdr">
+        <div class="thumb" style="width:96px;height:56px;background:#1E293B;">
+          ▶<span class="dur">24:18</span>
+        </div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:15.5px;font-weight:700;line-height:1.3;">Building Offline-First Apps in Kotlin</div>
+          <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">KotlinConf · 24 min</div>
+        </div>
+        <button class="x-btn" onclick="closeAll()">✕</button>
+      </div>
+
+      <div class="m-body">
+        <div class="choice-list" id="singleChoices"></div>
+
+        <label class="check-row" onclick="S.singleSubs=!S.singleSubs;renderSingle()">
+          <div class="chk ${''}" id="singleSubChk">✓</div>
+          <span data-i="includeSubs">Include subtitles (English / Persian)</span>
+        </label>
+
+        <button class="more-toggle" onclick="toggleMore('singleMore', this)">
+          <span>▸</span> <span data-i="moreOptions">More options</span>
+        </button>
+        <div class="more-panel" id="singleMore">
+          <div class="kv-row">
+            <label>Exact quality</label>
+            <select><option>Auto (Best MP4)</option><option>4K (2160p)</option><option>Full HD (1080p)</option><option>HD (720p)</option><option>Data saver (480p)</option></select>
+          </div>
+          <div class="kv-row">
+            <label>Subtitle style</label>
+            <select><option>Embedded in video</option><option>Separate SRT file</option><option>Both EN + FA together</option></select>
+          </div>
+          <div class="kv-row">
+            <label>Save to</label>
+            <select><option>Downloads / Fetchly</option><option>Videos</option><option>Music</option></select>
+          </div>
+          <div class="kv-row">
+            <label>Speed limit</label>
+            <select><option>No limit (fastest)</option><option>2 MB/s</option><option>5 MB/s</option></select>
+          </div>
+          <div class="kv-row">
+            <label>When finished</label>
+            <select><option>Show a notification</option><option>Do nothing</option><option>Put computer to sleep</option></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-ftr">
+        <span style="font-size:13px;color:var(--muted);" id="singleFootInfo">About 264 MB</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-soft" onclick="closeAll()" data-i="cancel">Cancel</button>
+          <button class="btn btn-primary" onclick="addSingleJob()" data-i="downloadBtn">Download</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAYLIST SHEET (calm list + slide-in Customize panel) -->
+  <div class="overlay" id="playlistModal" onclick="if(event.target===this) closeAll()">
+    <div class="modal wide" id="plModalBox" style="height: min(680px, calc(100vh - 44px));">
+      <div class="m-hdr">
+        <div class="thumb" style="width:96px;height:56px;background:#261B38;color:#C084FC;">
+          ☰<span class="dur">6</span>
+        </div>
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="pill pill-pl">Playlist</span>
+            <span style="font-size:12px;color:var(--muted);">2h 18m total</span>
+          </div>
+          <div style="font-size:16px;font-weight:700;margin-top:3px;">Kotlin Multiplatform & Compose Series</div>
+        </div>
+        <button class="x-btn" onclick="closeAll()">✕</button>
+      </div>
+
+      <div class="pl-bar">
+        <label class="check-row" style="padding:0;" onclick="toggleAllPl()">
+          <div class="chk on" id="plAllChk">✓</div>
+          <strong id="plCountLbl">5 selected</strong>
+        </label>
+        <label class="check-row" style="padding:0;color:var(--muted);font-size:12.5px;" onclick="toggleHideSaved()">
+          <div class="chk on" id="plSkipChk">✓</div>
+          <span>Skip videos I already have (1)</span>
+        </label>
+        <div class="spacer"></div>
+        <select onchange="applyPlaylistDefault(this.value)" style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:12.5px;">
+          <option value="full">All: Watch in Full HD</option>
+          <option value="small">All: Save space (HD)</option>
+          <option value="audio">All: Audio only (MP3)</option>
+        </select>
+      </div>
+
+      <div class="pl-split">
+        <div class="pl-list" id="plList"></div>
+        <div class="pl-detail" id="plDetail"></div>
+      </div>
+
+      <div class="m-ftr">
+        <span style="font-size:13px;color:var(--muted);" id="plFootInfo">5 videos · About 856 MB</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-soft" onclick="closeAll()" data-i="cancel">Cancel</button>
+          <button class="btn btn-primary" id="plGoBtn" onclick="addPlaylistJob()">Download 5 videos</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL (every power feature in plain English!) -->
+  <div class="overlay" id="settingsModal" onclick="if(event.target===this) closeAll()">
+    <div class="modal" style="width:620px;">
+      <div class="m-hdr">
+        <div style="flex:1;">
+          <div style="font-size:16.5px;font-weight:700;" data-i="settings">Settings</div>
+          <div style="font-size:12.5px;color:var(--muted);">Everything works great out of the box — tweak only what you need.</div>
+        </div>
+        <button class="x-btn" onclick="closeAll()">✕</button>
+      </div>
+      <div class="m-body">
+        <div class="set-sec">
+          <div class="set-sec-title">APPEARANCE & LANGUAGE</div>
+          <div class="theme-cards">
+            <button class="theme-card active" id="tcFetchly" onclick="setStyle('fetchly')">
+              <div class="theme-dots">
+                <span class="theme-dot" style="background:#0C0F16;"></span>
+                <span class="theme-dot" style="background:#6366F1;"></span>
+                <span class="theme-dot" style="background:#10B981;"></span>
+              </div>
+              <div>
+                <div style="font-size:13px;font-weight:700;">Fetchly</div>
+                <div style="font-size:11px;color:var(--muted);">Crisp slate & indigo · Inter</div>
+              </div>
+            </button>
+            <button class="theme-card" id="tcDocbox" onclick="setStyle('docbox')">
+              <div class="theme-dots">
+                <span class="theme-dot" style="background:#F5EAD8;"></span>
+                <span class="theme-dot" style="background:#8C491A;"></span>
+                <span class="theme-dot" style="background:#56633F;"></span>
+              </div>
+              <div>
+                <div style="font-size:13px;font-weight:700;">DocBox</div>
+                <div style="font-size:11px;color:var(--muted);">Warm paper & terracotta · Caprasimo</div>
+              </div>
+            </button>
+          </div>
+          <div class="set-row">
+            <div><div>Mode</div><div class="sub">Switch between dark and light mode.</div></div>
+            <select id="setThemeSel" onchange="setTheme(this.value)">
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </div>
+          <div class="set-row">
+            <div><div>Language</div></div>
+            <select id="setLangSel" onchange="setLang(this.value)">
+              <option value="en">English (LTR)</option>
+              <option value="fa">فارسی (RTL)</option>
+            </select>
+          </div>
+        </div>
+        <div class="set-sec">
+          <div class="set-sec-title">SPEED & CONNECTIONS</div>
+          <div class="set-row">
+            <div>
+              <div>Download speed limit</div>
+              <div class="sub">Leave room for browsing, calls, or gaming.</div>
+            </div>
+            <strong id="setSpeedLbl" style="font-variant-numeric:tabular-nums;color:#A5B4FC;">Full speed</strong>
+          </div>
+          <input class="speed-range" type="range" min="0" max="20" step="1" value="0" id="setSpeedRange" oninput="setSpeed(this.value)" />
+          <div class="set-row">
+            <div>
+              <div>Downloads at the same time</div>
+              <div class="sub">More downloads can finish batches faster.</div>
+            </div>
+            <select><option>1 at a time</option><option selected>2 at a time</option><option>3 at a time</option><option>4 at a time</option></select>
+          </div>
+          <div class="set-row">
+            <div>
+              <div>Auto-resume if internet drops</div>
+              <div class="sub">Picks up right where each video left off.</div>
+            </div>
+            <button class="toggle on" onclick="this.classList.toggle('on')"></button>
+          </div>
+        </div>
+
+        <div class="set-sec">
+          <div class="set-sec-title">WHEN DOWNLOADS FINISH</div>
+          <div class="set-row">
+            <div>
+              <div>After the queue finishes</div>
+              <div class="sub">Power actions wait safely if any download failed.</div>
+            </div>
+            <select id="setDone" onchange="setWhenDone(this.value)">
+              <option value="notify">Show a notification</option>
+              <option value="open">Open downloads folder</option>
+              <option value="none">Do nothing</option>
+              <option value="sleep">Put computer to sleep</option>
+              <option value="shutdown">Shut down computer</option>
+            </select>
+          </div>
+          <div class="set-row">
+            <div>
+              <div>Skip videos I already saved</div>
+              <div class="sub">Avoids duplicates inside playlists.</div>
+            </div>
+            <button class="toggle on" onclick="this.classList.toggle('on')"></button>
+          </div>
+        </div>
+
+        <div class="set-sec">
+          <div class="set-sec-title">DEFAULTS & SUBTITLES</div>
+          <div class="set-row">
+            <div><div>Default save folder</div></div>
+            <input type="text" value="~/Downloads/Fetchly" />
+          </div>
+          <div class="set-row">
+            <div><div>Default quality</div></div>
+            <select><option>Watch in Full HD (1080p)</option><option>Save space (720p)</option><option>Best available (up to 4K)</option><option>Audio only (MP3)</option></select>
+          </div>
+          <div class="set-row">
+            <div>
+              <div>Dual-language subtitles (EN + FA)</div>
+              <div class="sub">Save both languages together when available.</div>
+            </div>
+            <button class="toggle on" onclick="this.classList.toggle('on')"></button>
+          </div>
+          <div class="set-row">
+            <div>
+              <div>Include video chapters</div>
+              <div class="sub">Lets players jump straight to sections.</div>
+            </div>
+            <button class="toggle on" onclick="this.classList.toggle('on')"></button>
+          </div>
+        </div>
+
+        <div class="set-sec">
+          <div class="set-sec-title">NETWORK (OPTIONAL)</div>
+          <div class="set-row">
+            <div>
+              <div>Proxy address</div>
+              <div class="sub">HTTP or SOCKS5 if needed to reach YouTube.</div>
+            </div>
+            <input type="text" placeholder="e.g. socks5://127.0.0.1:1080" />
+          </div>
+        </div>
+      </div>
+      <div class="m-ftr">
+        <span style="font-size:12px;color:var(--dim);">Changes save automatically.</span>
+        <button class="btn btn-primary" onclick="closeAll()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const T = {
+      en: {
+        ready: "Ready", heroTitle: "What do you want to save?",
+        heroSub: "Paste any YouTube video or playlist link. We'll sort out the rest.",
+        getBtn: "Get", tryLabel: "Try a sample:", tryVideo: "Single video", tryPlaylist: "Playlist (6 videos)",
+        tAll: "All", tVideos: "Videos", tAudio: "Audio", tPlaylists: "Playlists",
+        includeSubs: "Include subtitles (English / Persian)", moreOptions: "More options",
+        cancel: "Cancel", downloadBtn: "Download",
+        speedLabel: "⚡ Speed", whenDoneLabel: "✓ When done", settings: "Settings",
+        dark: "☾ Dark", light: "☀ Light",
+        resumeAll: "Resume all", pauseAll: "Pause all",
+        nav: { all: "All", active: "Downloading", done: "Done" },
+        navTitles: { all: "All downloads", active: "Downloading now", done: "Saved & ready" },
+      },
+      fa: {
+        ready: "آماده", heroTitle: "چه چیزی می‌خواهید ذخیره کنید؟",
+        heroSub: "لینک هر ویدیو یا لیست پخش یوتیوب را قرار دهید؛ بقیه با ما.",
+        getBtn: "دریافت", tryLabel: "نمونه:", tryVideo: "یک ویدیو", tryPlaylist: "لیست پخش (۶ ویدیو)",
+        tAll: "همه", tVideos: "ویدیوها", tAudio: "صدا", tPlaylists: "لیست پخش",
+        includeSubs: "همراه با زیرنویس (فارسی / انگلیسی)", moreOptions: "تنظیمات بیشتر",
+        cancel: "انصراف", downloadBtn: "دانلود",
+        speedLabel: "⚡ سرعت", whenDoneLabel: "✓ پس از پایان", settings: "تنظیمات",
+        dark: "☾ تاریک", light: "☀ روشن",
+        resumeAll: "ادامه همه", pauseAll: "توقف همه",
+        nav: { all: "همه", active: "در حال دانلود", done: "آماده" },
+        navTitles: { all: "همه دانلودها", active: "در حال دانلود", done: "ذخیره شده و آماده" },
+      }
+    };
+
+    const PRESETS = {
+      full: { icon: "🎬", title: "Watch in Full HD", sub: "Crisp 1080p video · Best balance", mb: 264, label: "Full HD", badge: "Best" },
+      small: { icon: "📱", title: "Save space (HD)", sub: "Smaller 720p file · Downloads faster", mb: 142, label: "HD" },
+      audio: { icon: "🎧", title: "Audio only (MP3)", sub: "Great for music, talks & podcasts", mb: 48, label: "MP3" },
+    };
+
+    const S = {
+      lang: "en",
+      theme: "dark",
+      style: "fetchly",
+      nav: "all",
+      type: "all",
+      singlePreset: "full",
+      singleSubs: true,
+      skipSaved: true,
+      plActive: null,
+      items: [
+        { id: 1, title: "Building Offline-First Apps in Kotlin", type: "video", status: "active", pct: 64, dur: "24:18", note: "About 40 sec left · Full HD", bg: "#1E293B" },
+        { id: 2, title: "Lo-Fi Coding Session — 3 Hours", type: "audio", status: "paused", pct: 38, dur: "3:02:11", note: "Paused — tap Resume anytime", bg: "#132A2E" },
+        { id: 3, title: "Compose Layout Workshop (6 of 12)", type: "playlist", status: "finishing", pct: 92, dur: "12 videos", note: "Finishing up… almost ready", bg: "#261B38" },
+        { id: 4, title: "Deep Ocean Acoustics Documentary", type: "video", status: "done", pct: 100, dur: "54:22", note: "Saved · English & Persian subs", bg: "#172722" },
+        { id: 5, title: "Global Dev Keynote 2026", type: "video", status: "error", pct: 14, dur: "1:48:10", note: "YouTube slowed us down — try again in a moment", bg: "#2B171A" },
+      ],
+      playlist: [
+        { title: "Project Setup & Basics", dur: "24:18", preset: "full", subs: true, checked: true, saved: false, bg: "#1E293B" },
+        { title: "Coroutines & Flow Talk", dur: "38:04", preset: "audio", subs: true, checked: true, saved: false, bg: "#132A2E" },
+        { title: "Navigation Made Easy", dur: "19:45", preset: "full", subs: true, checked: true, saved: false, bg: "#261B38" },
+        { title: "Saving Data Offline", dur: "22:30", preset: "full", subs: true, checked: true, saved: false, bg: "#1E293B" },
+        { title: "Series Trailer", dur: "06:12", preset: "full", subs: false, checked: false, saved: true, bg: "#172722" },
+        { title: "Background Downloads", dur: "27:55", preset: "small", subs: false, checked: true, saved: false, bg: "#2A2116" },
+      ],
+    };
+
+    const toast = (msg) => {
+      const el = document.getElementById("toast");
+      el.textContent = msg; el.classList.add("show");
+      clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 2400);
+    };
+
+    function setViewport(m) {
+      document.getElementById("shell").classList.toggle("mobile-mode", m === "mobile");
+      document.getElementById("vDesk").classList.toggle("active", m === "desktop");
+      document.getElementById("vMob").classList.toggle("active", m === "mobile");
+    }
+    function setStyle(style) {
+      S.style = style;
+      document.documentElement.dataset.style = style;
+      document.getElementById("sFetchly").classList.toggle("active", style === "fetchly");
+      document.getElementById("sDocbox").classList.toggle("active", style === "docbox");
+      document.getElementById("pStyleFetchly").classList.toggle("active", style === "fetchly");
+      document.getElementById("pStyleDocbox").classList.toggle("active", style === "docbox");
+      document.getElementById("tcFetchly").classList.toggle("active", style === "fetchly");
+      document.getElementById("tcDocbox").classList.toggle("active", style === "docbox");
+      toast(`Theme: ${style === "docbox" ? "DocBox (Warm Paper)" : "Fetchly (Slate & Indigo)"}`);
+    }
+    function setTheme(theme) {
+      S.theme = theme;
+      document.documentElement.dataset.theme = theme;
+      document.getElementById("tDark").classList.toggle("active", theme === "dark");
+      document.getElementById("tLight").classList.toggle("active", theme === "light");
+      document.getElementById("setThemeSel").value = theme;
+      document.getElementById("mobThemeBtn").textContent = theme === "dark" ? "☀" : "☾";
+      document.getElementById("pThemeBtn").textContent = theme === "dark" ? "☀ Light" : "☾ Dark";
+    }
+    function setLang(l) {
+      S.lang = l;
+      document.documentElement.lang = l;
+      document.documentElement.dir = l === "fa" ? "rtl" : "ltr";
+      document.getElementById("lEn").classList.toggle("active", l === "en");
+      document.getElementById("lFa").classList.toggle("active", l === "fa");
+      document.getElementById("setLangSel").value = l;
+      document.querySelectorAll("[data-i]").forEach(el => { el.textContent = T[l][el.dataset.i]; });
+      render();
+    }
+    function setType(t) {
+      S.type = t;
+      document.querySelectorAll("[data-type]").forEach(el => el.classList.toggle("active", el.dataset.type === t));
+      render();
+    }
+    function tryUrl(kind) {
+      document.getElementById("urlInput").value = kind === "playlist"
+        ? "https://youtube.com/playlist?list=kmp-compose-series"
+        : "https://youtube.com/watch?v=kmp-offline-2026";
+      smartGet();
+    }
+    function smartGet() {
+      const u = document.getElementById("urlInput").value;
+      if (u.includes("list=") || u.includes("playlist")) openPlaylist(false);
+      else openSingle();
+    }
+    function toggleMore(id, btn) {
+      const p = document.getElementById(id);
+      const open = p.classList.toggle("open");
+      btn.querySelector("span").textContent = open ? "▾" : "▸";
+    }
+
+    function render() {
+      const isAct = (i) => ["active","paused","finishing","error"].includes(i.status);
+      const cnts = {
+        all: S.items.length,
+        active: S.items.filter(isAct).length,
+        done: S.items.filter(i => i.status === "done").length,
+      };
+      const nIcons = { all: "▤", active: "↓", done: "✓" };
+      document.getElementById("sideNav").innerHTML = ["active","done","all"].map(k => `
+        <button class="nav-btn ${S.nav===k?'active':''}" onclick="S.nav='${k}';render()">
+          <span>${nIcons[k]}</span>
+          <span class="lbl">${T[S.lang].nav[k]}</span>
+          <span class="cnt">${cnts[k]}</span>
+        </button>
+      `).join("");
+      document.getElementById("mobTabs").innerHTML = ["active","done","all"].map(k =>
+        `<button class="mob-tab ${S.nav===k?'active':''}" onclick="S.nav='${k}';render()">${T[S.lang].nav[k]} (${cnts[k]})</button>`
+      ).join("");
+      document.getElementById("listTitle").textContent = T[S.lang].navTitles[S.nav];
+
+      const visible = S.items.filter(i => {
+        const nOk = S.nav === "all" || (S.nav === "done" ? i.status === "done" : isAct(i));
+        const tOk = S.type === "all" || i.type === S.type;
+        return nOk && tOk;
+      });
+
+      const colorOf = (s) => ({ active: "#6366F1", finishing: "#F59E0B", paused: "#64748B", done: "#10B981", error: "#EF4444" }[s]);
+      const actionOf = (i) => {
+        if (i.status === "done") return `<button class="act-btn success" onclick="toast('Opened file folder')">Open</button>`;
+        if (i.status === "paused") return `<button class="act-btn primary" onclick="setItemStatus(${i.id},'active')">Resume</button>`;
+        if (i.status === "error") return `<button class="act-btn warn" onclick="setItemStatus(${i.id},'active')">Try again</button>`;
+        return `<button class="act-btn" onclick="setItemStatus(${i.id},'paused')">Pause</button>`;
+      };
+
+      document.getElementById("cards").innerHTML = visible.length ? visible.map(i => `
+        <div class="card">
+          <div class="thumb" style="background:${i.bg}">
+            ${i.type==='audio'?'♪':i.type==='playlist'?'☰':'▶'}
+            <span class="dur">${i.dur}</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title">${i.title}</div>
+            ${i.status === "done" ? "" : `<div class="bar"><div style="width:${i.pct}%;background:${colorOf(i.status)}"></div></div>`}
+            <div class="card-status">
+              <span style="color:${i.status==='error'?'#FCA5A5':i.status==='done'?'var(--success)':'var(--muted)'}">${i.note}</span>
+              ${i.status === "done" ? "" : `<span>${i.pct}%</span>`}
+            </div>
+          </div>
+          ${actionOf(i)}
+          <button class="x-btn" title="Remove" onclick="removeItem(${i.id})">✕</button>
+        </div>
+      `).join("") : `<div class="empty">Nothing here yet — paste a link above to start!</div>`;
+
+      document.getElementById("mobCards").innerHTML = visible.map(i => `
+        <div class="card" style="padding:12px;flex-direction:column;align-items:stretch;gap:9px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div class="thumb" style="width:58px;height:38px;font-size:13px;background:${i.bg};">${i.type==='audio'?'♪':i.type==='playlist'?'☰':'▶'}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${i.title}</div>
+              <div style="font-size:11.5px;color:var(--muted);">${i.note}</div>
+            </div>
+          </div>
+          ${i.status === "done" ? "" : `<div class="bar" style="height:5px;"><div style="width:${i.pct}%;background:${colorOf(i.status)}"></div></div>`}
+        </div>
+      `).join("");
+    }
+
+    function setItemStatus(id, st) {
+      const i = S.items.find(x => x.id === id);
+      if (!i) return;
+      i.status = st;
+      i.note = st === "paused" ? "Paused — tap Resume anytime" : "Downloading · about 35 sec left";
+      render();
+    }
+    function removeItem(id) { S.items = S.items.filter(x => x.id !== id); render(); }
+
+    // Single Video
+    function openSingle() {
+      closeAll(); renderSingle();
+      document.getElementById("singleModal").classList.add("open");
+    }
+    function renderSingle() {
+      document.getElementById("singleChoices").innerHTML = Object.entries(PRESETS).map(([k, p]) => `
+        <button class="choice ${S.singlePreset===k?'selected':''}" onclick="S.singlePreset='${k}';renderSingle()">
+          <div class="choice-icon">${p.icon}</div>
+          <div>
+            <div class="choice-title">${p.title} ${p.badge ? `<span class="pill">${p.badge}</span>` : ""}</div>
+            <div class="choice-sub">${p.sub}</div>
+          </div>
+          <span class="choice-size">~${p.mb} MB</span>
+        </button>
+      `).join("");
+      const sc = document.getElementById("singleSubChk");
+      sc.classList.toggle("on", S.singleSubs);
+      sc.textContent = S.singleSubs ? "✓" : "";
+      document.getElementById("singleFootInfo").textContent = `About ${PRESETS[S.singlePreset].mb} MB`;
+    }
+    function addSingleJob() {
+      const p = PRESETS[S.singlePreset];
+      S.items.unshift({
+        id: Date.now(), title: "Building Offline-First Apps in Kotlin",
+        type: S.singlePreset === "audio" ? "audio" : "video",
+        status: "active", pct: 12, dur: "24:18",
+        note: `Downloading · ${p.label}${S.singleSubs ? " + subtitles" : ""}`, bg: "#1E293B",
+      });
+      closeAll(); S.nav = "active"; render();
+      toast("Started downloading!");
+    }
+
+    // Playlist
+    function openPlaylist(withDetail) {
+      closeAll(); S.plActive = withDetail ? 1 : null; renderPlaylist();
+      document.getElementById("playlistModal").classList.add("open");
+    }
+    function toggleHideSaved() {
+      S.skipSaved = !S.skipSaved;
+      S.playlist.forEach(p => { if (p.saved) p.checked = !S.skipSaved; });
+      renderPlaylist();
+    }
+    function toggleAllPl() {
+      const elig = S.playlist.filter(p => !(S.skipSaved && p.saved));
+      const allOn = elig.every(p => p.checked);
+      elig.forEach(p => p.checked = !allOn);
+      renderPlaylist();
+    }
+    function applyPlaylistDefault(val) {
+      S.playlist.filter(p => !p.saved).forEach(p => p.preset = val);
+      renderPlaylist();
+      toast(`Set all videos to ${PRESETS[val].label}`);
+    }
+    function renderPlaylist() {
+      const sel = S.playlist.filter(p => p.checked);
+      const mb = sel.reduce((a, p) => a + PRESETS[p.preset].mb, 0);
+      document.getElementById("plCountLbl").textContent = `${sel.length} selected`;
+      document.getElementById("plFootInfo").textContent = `${sel.length} videos · About ${mb} MB`;
+      document.getElementById("plGoBtn").textContent = `Download ${sel.length} video${sel.length===1?'':'s'}`;
+      document.getElementById("plSkipChk").classList.toggle("on", S.skipSaved);
+      document.getElementById("plSkipChk").textContent = S.skipSaved ? "✓" : "";
+      document.getElementById("plModalBox").classList.toggle("split-open", S.plActive !== null);
+
+      document.getElementById("plList").innerHTML = S.playlist.map((p, idx) => `
+        <div class="pl-row ${S.plActive===idx?'active':''} ${p.saved&&S.skipSaved?'saved':''}" onclick="S.plActive=${idx};renderPlaylist()">
+          <div class="chk ${p.checked?'on':''}" onclick="event.stopPropagation();S.playlist[${idx}].checked=!S.playlist[${idx}].checked;renderPlaylist()">${p.checked?'✓':''}</div>
+          <div class="thumb" style="width:66px;height:38px;border-radius:7px;font-size:12px;background:${p.bg};">
+            ${p.preset==='audio'?'♪':'▶'}<span class="dur" style="font-size:8.5px;">${p.dur}</span>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.title}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+              ${p.saved ? "Already saved" : `${PRESETS[p.preset].label}${p.subs ? " + subtitles" : ""} · ~${PRESETS[p.preset].mb} MB`}
+            </div>
+          </div>
+          <span style="font-size:12px;font-weight:600;color:#A5B4FC;">Customize ›</span>
+        </div>
+      `).join("");
+
+      const d = document.getElementById("plDetail");
+      if (S.plActive === null) { d.classList.remove("open"); return; }
+      const it = S.playlist[S.plActive];
+      d.classList.add("open");
+      d.innerHTML = `
+        <div class="pl-d-hdr">
+          <span style="flex:1;">Video ${S.plActive + 1} of ${S.playlist.length}</span>
+          <button class="x-btn" onclick="S.plActive=Math.max(0,S.plActive-1);renderPlaylist()">‹</button>
+          <button class="x-btn" onclick="S.plActive=Math.min(S.playlist.length-1,S.plActive+1);renderPlaylist()">›</button>
+          <button class="x-btn" onclick="S.plActive=null;renderPlaylist()">✕</button>
+        </div>
+        <div class="pl-d-body">
+          <div style="font-size:15px;font-weight:700;">${it.title}</div>
+          <div class="choice-list">
+            ${Object.entries(PRESETS).map(([k, p]) => `
+              <button class="choice ${it.preset===k?'selected':''}" style="padding:11px 12px;" onclick="S.playlist[${S.plActive}].preset='${k}';renderPlaylist()">
+                <div class="choice-icon" style="width:34px;height:34px;font-size:15px;">${p.icon}</div>
+                <div>
+                  <div class="choice-title" style="font-size:13px;">${p.title}</div>
+                  <div class="choice-sub" style="font-size:11.5px;">~${p.mb} MB</div>
+                </div>
+              </button>
+            `).join("")}
+          </div>
+          <label class="check-row" onclick="S.playlist[${S.plActive}].subs=!S.playlist[${S.plActive}].subs;renderPlaylist()">
+            <div class="chk ${it.subs?'on':''}">${it.subs?'✓':''}</div>
+            <span>Include subtitles</span>
+          </label>
+        </div>
+        <div class="pl-d-ftr">
+          <button class="btn btn-primary" style="padding:8px 16px;font-size:12.5px;" onclick="S.plActive=null;renderPlaylist();toast('Saved')">Done</button>
+        </div>
+      `;
+    }
+    function addPlaylistJob() {
+      const sel = S.playlist.filter(p => p.checked);
+      if (!sel.length) return toast("Pick at least one video");
+      S.items.unshift({
+        id: Date.now(), title: `Kotlin Multiplatform Series (${sel.length} videos)`,
+        type: "playlist", status: "active", pct: 8, dur: `${sel.length} videos`,
+        note: "Downloading video 1 of " + sel.length, bg: "#261B38",
+      });
+      closeAll(); S.nav = "active"; render();
+      toast(`Started downloading ${sel.length} videos!`);
+    }
+
+    function openSettings() {
+      closeAll();
+      document.getElementById("settingsModal").classList.add("open");
+    }
+    function setSpeed(mbps) {
+      const v = Number(mbps);
+      const label = v === 0 ? "Full speed" : `${v} MB/s`;
+      document.getElementById("setSpeedLbl").textContent = label;
+      document.getElementById("setSpeedRange").value = v;
+      const side = document.getElementById("sideSpeed");
+      if ([0,1,2,5,10].includes(v)) side.value = String(v);
+      toast(`Speed limit: ${label}`);
+    }
+    function setWhenDone(val) {
+      document.getElementById("sideDone").value = val;
+      document.getElementById("setDone").value = val;
+      const names = { notify: "Show notification", open: "Open folder", none: "Do nothing", sleep: "Sleep PC", shutdown: "Shut down" };
+      toast(`When finished: ${names[val]}`);
+    }
+    function pauseAll() {
+      S.items.filter(i => i.status === "active" || i.status === "finishing").forEach(i => {
+        i.status = "paused"; i.note = "Paused — tap Resume anytime";
+      });
+      render(); toast("Paused all downloads");
+    }
+    function resumeAll() {
+      S.items.filter(i => i.status === "paused").forEach(i => {
+        i.status = "active"; i.note = "Downloading · resuming…";
+      });
+      render(); toast("Resumed all downloads");
+    }
+
+    function closeAll() {
+      document.getElementById("singleModal").classList.remove("open");
+      document.getElementById("playlistModal").classList.remove("open");
+      document.getElementById("settingsModal").classList.remove("open");
+    }
+
+    render();
+  </script>
+</body>
+</html>

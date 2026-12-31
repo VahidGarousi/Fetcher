@@ -1,6 +1,9 @@
 package dev.ytdl.shared.mvi
 
 import dev.ytdl.shared.engine.DownloaderEngine
+import dev.ytdl.shared.model.AddJobDraft
+import dev.ytdl.shared.model.JobStatus
+import dev.ytdl.shared.model.isPlaylistUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,12 +36,20 @@ class DownloaderStore(
     private fun handleSideEffects(intent: DownloaderIntent) {
         when (intent) {
             DownloaderIntent.Refresh -> launchLoadJobs()
+            DownloaderIntent.SmartFetch -> launchSmartFetch()
             DownloaderIntent.FetchUrl -> launchFetchUrl()
             DownloaderIntent.SubmitDraft -> launchAddJob()
+            DownloaderIntent.SubmitPlaylist -> launchAddPlaylist()
             is DownloaderIntent.PauseJob -> launchJobAction { engine.pauseJob(intent.jobId) }
             is DownloaderIntent.ResumeJob -> launchJobAction { engine.resumeJob(intent.jobId) }
             is DownloaderIntent.CancelJob -> launchJobAction { engine.cancelJob(intent.jobId) }
             is DownloaderIntent.RemoveJob -> launchJobAction { engine.removeJob(intent.jobId) }
+            DownloaderIntent.PauseAll -> launchJobAction {
+                _state.value.jobs.filter { it.isActive }.forEach { engine.pauseJob(it.id) }
+            }
+            DownloaderIntent.ResumeAll -> launchJobAction {
+                _state.value.jobs.filter { it.status == JobStatus.PAUSED }.forEach { engine.resumeJob(it.id) }
+            }
             is DownloaderIntent.SetLanguage,
             is DownloaderIntent.SetPersianDigits,
             is DownloaderIntent.SetSpeedLimitKbps,
@@ -46,6 +57,34 @@ class DownloaderStore(
             is DownloaderIntent.SetPostAction,
             -> launchSaveSettings()
             else -> Unit
+        }
+    }
+
+    private fun launchSmartFetch() {
+        val url = _state.value.draft.url.trim()
+        if (url.isBlank()) return
+        if (isPlaylistUrl(url)) {
+            _state.update {
+                it.copy(
+                    playlistDialogOpen = true,
+                    playlistDraft = it.playlistDraft.copy(
+                        sourceUrl = url,
+                        isLoading = true,
+                        error = null,
+                        items = emptyList(),
+                        selectedItemIndex = null,
+                    ),
+                )
+            }
+            scope.launch {
+                runCatching { engine.expandPlaylist(url) }
+                    .onSuccess { urls -> dispatch(DownloaderIntent.PlaylistLoaded(urls)) }
+                    .onFailure { err ->
+                        dispatch(DownloaderIntent.PlaylistFailed(err.message ?: "Couldn't read playlist"))
+                    }
+            }
+        } else {
+            dispatch(DownloaderIntent.FetchUrl)
         }
     }
 
@@ -58,7 +97,7 @@ class DownloaderStore(
             }.onSuccess { (connected, jobs) ->
                 dispatch(DownloaderIntent.JobsLoaded(jobs = jobs, connected = connected))
             }.onFailure { err ->
-                dispatch(DownloaderIntent.EngineFailed(err.message ?: "Daemon unreachable"))
+                dispatch(DownloaderIntent.EngineFailed(err.message ?: "Service unreachable"))
             }
         }
     }
@@ -66,26 +105,27 @@ class DownloaderStore(
     private fun launchFetchUrl() {
         val draft = _state.value.draft
         if (draft.url.isBlank()) {
-            dispatch(DownloaderIntent.FetchFailed("Please enter a URL first"))
+            dispatch(DownloaderIntent.FetchFailed("Paste a YouTube link first"))
             return
         }
         scope.launch {
             runCatching { engine.resolveUrl(draft.url.trim(), draft.rankingProfile) }
                 .onSuccess { media -> dispatch(DownloaderIntent.UrlResolved(media)) }
-                .onFailure { err -> dispatch(DownloaderIntent.FetchFailed(err.message ?: "Failed to fetch formats")) }
+                .onFailure { err -> dispatch(DownloaderIntent.FetchFailed(err.message ?: "Couldn't check this link")) }
         }
     }
 
     private fun launchAddJob() {
         val draft = _state.value.draft
         if (draft.url.isBlank()) {
-            _effects.tryEmit(DownloaderEffect.ShowMessage("URL is required"))
+            _effects.tryEmit(DownloaderEffect.ShowMessage("Paste a link first"))
             dispatch(DownloaderIntent.JobsLoaded(_state.value.jobs, _state.value.daemonConnected))
             return
         }
+        val effectiveDraft = if (!draft.includeSubs) draft.copy(subLangs = "", dualSubs = false, embedSubs = false) else draft
         scope.launch {
             runCatching {
-                engine.addJob(draft)
+                engine.addJob(effectiveDraft)
                 engine.listJobs()
             }.onSuccess { jobs ->
                 _state.update {
@@ -102,9 +142,42 @@ class DownloaderStore(
                     )
                 }
                 dispatch(DownloaderIntent.JobsLoaded(jobs = jobs, connected = true))
-                _effects.tryEmit(DownloaderEffect.ShowMessage("Queued download"))
+                _effects.tryEmit(DownloaderEffect.ShowMessage("Started downloading!"))
             }.onFailure { err ->
-                dispatch(DownloaderIntent.EngineFailed(err.message ?: "Failed to add download"))
+                dispatch(DownloaderIntent.EngineFailed(err.message ?: "Couldn't start download"))
+            }
+        }
+    }
+
+    private fun launchAddPlaylist() {
+        val selected = _state.value.playlistDraft.items.filter { it.checked }
+        if (selected.isEmpty()) {
+            dispatch(DownloaderIntent.JobsLoaded(_state.value.jobs, _state.value.daemonConnected))
+            return
+        }
+        scope.launch {
+            runCatching {
+                selected.forEach { item ->
+                    engine.addJob(
+                        AddJobDraft(
+                            url = item.url,
+                            title = item.title,
+                            quality = item.preset.qualitySpec,
+                            outputMode = item.preset.outputMode,
+                            subLangs = if (item.includeSubs) "fa,en" else "",
+                            includeSubs = item.includeSubs,
+                        )
+                    )
+                }
+                engine.listJobs()
+            }.onSuccess { jobs ->
+                _state.update {
+                    it.copy(draft = it.draft.copy(url = ""))
+                }
+                dispatch(DownloaderIntent.JobsLoaded(jobs = jobs, connected = true))
+                _effects.tryEmit(DownloaderEffect.ShowMessage("Started ${selected.size} videos"))
+            }.onFailure { err ->
+                dispatch(DownloaderIntent.EngineFailed(err.message ?: "Couldn't start playlist"))
             }
         }
     }
@@ -123,9 +196,9 @@ class DownloaderStore(
     }
 
     private fun launchSaveSettings() {
-        val snapshot = _state.value.settings
+        val settings = _state.value.settings
         scope.launch {
-            runCatching { engine.updateSettings(snapshot) }
+            runCatching { engine.updateSettings(settings) }
                 .onFailure { err ->
                     _effects.tryEmit(DownloaderEffect.ShowMessage(err.message ?: "Failed to save settings"))
                 }

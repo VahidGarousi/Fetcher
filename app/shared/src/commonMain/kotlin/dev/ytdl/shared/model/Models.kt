@@ -13,15 +13,35 @@ enum class JobStatus {
     CANCELLED,
 }
 
+enum class QueueView {
+    ACTIVE,
+    DONE,
+    ALL,
+}
+
 enum class DownloadCategory(val wireName: String) {
     ALL("all"),
     VIDEO("video"),
     AUDIO("audio"),
     SUBTITLES("subtitles"),
-    ARCHIVES("archives"),
-    DOCUMENTS("documents"),
-    PROGRAMS("programs"),
-    OTHER("other"),
+    PLAYLISTS("playlists"),
+}
+
+enum class ThemePreset(val wireName: String) {
+    FETCHLY("fetchly"),
+    DOCBOX("docbox"),
+    OMARCHY("omarchy"),
+}
+
+enum class ThemeMode(val wireName: String) {
+    DARK("dark"),
+    LIGHT("light"),
+}
+
+enum class SimpleQualityPreset(val qualitySpec: String, val outputMode: OutputMode) {
+    FULL_HD("1080p", OutputMode.MERGE),
+    COMPACT_HD("720p", OutputMode.MERGE),
+    AUDIO_MP3("mp3", OutputMode.AUDIO_ONLY),
 }
 
 enum class RankingProfile(val wireName: String) {
@@ -54,6 +74,11 @@ enum class VideoFilter {
     ALL,
     WITH_SOUND,
     VIDEO_ONLY,
+}
+
+fun isPlaylistUrl(url: String): Boolean {
+    val lowered = url.trim().lowercase()
+    return lowered.contains("list=") || lowered.contains("/playlist")
 }
 
 data class VideoFormatOption(
@@ -101,6 +126,17 @@ data class ResolvedMedia(
     val subtitles: List<SubtitleOption> = emptyList(),
 )
 
+data class PlaylistItemDraft(
+    val index: Int,
+    val url: String,
+    val title: String = "",
+    val preset: SimpleQualityPreset = SimpleQualityPreset.FULL_HD,
+    val includeSubs: Boolean = true,
+    val checked: Boolean = true,
+    val isCustomOverride: Boolean = false,
+    val isArchived: Boolean = false,
+)
+
 data class DownloadJob(
     val id: String,
     val url: String,
@@ -131,23 +167,29 @@ data class DownloadJob(
             status == JobStatus.WAITING_NETWORK ||
             status == JobStatus.MERGING ||
             status == JobStatus.VERIFYING
+
+    val isOngoingGroup: Boolean
+        get() = status != JobStatus.COMPLETED && status != JobStatus.CANCELLED
 }
 
 data class AddJobDraft(
     val url: String = "",
     val title: String = "",
     val mediaId: String? = null,
-    val quality: String = "best",
+    val quality: String = "1080p",
+    val simplePreset: SimpleQualityPreset = SimpleQualityPreset.FULL_HD,
     val rankingProfile: RankingProfile = RankingProfile.QUALITY,
     val outputMode: OutputMode = OutputMode.MERGE,
     val videoFilter: VideoFilter = VideoFilter.ALL,
     val selectedVideoId: String? = null,
     val selectedAudioId: String? = null,
     val subLangs: String = "fa,en",
+    val includeSubs: Boolean = true,
     val dualSubs: Boolean = false,
     val embedSubs: Boolean = false,
     val embedChapters: Boolean = true,
     val subBom: Boolean = false,
+    val moreOptionsOpen: Boolean = false,
     val isFetching: Boolean = false,
     val fetchError: String? = null,
     val resolvedMedia: ResolvedMedia? = null,
@@ -198,9 +240,24 @@ data class AddJobDraft(
         }
 }
 
+data class PlaylistDraft(
+    val sourceUrl: String = "",
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val items: List<PlaylistItemDraft> = emptyList(),
+    val skipArchived: Boolean = true,
+    val selectedItemIndex: Int? = null,
+    val defaultPreset: SimpleQualityPreset = SimpleQualityPreset.FULL_HD,
+) {
+    val selectedCount: Int get() = items.count { it.checked }
+}
+
 data class AppSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,
     val usePersianDigits: Boolean = false,
+    val themePreset: ThemePreset = ThemePreset.FETCHLY,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val defaultPreset: SimpleQualityPreset = SimpleQualityPreset.FULL_HD,
     val rankingProfile: RankingProfile = RankingProfile.QUALITY,
     val maxConcurrentJobs: Int = 2,
     val maxConnections: Int = 4,
@@ -208,5 +265,9 @@ data class AppSettings(
     val proxyUrl: String = "",
     val postAction: PostAction = PostAction.NOTIFY,
     val onlyPowerIfAllSucceeded: Boolean = true,
+    val autoRetry: Boolean = true,
+    val dualSubsDefault: Boolean = true,
+    val embedChaptersDefault: Boolean = true,
+    val skipArchivedDefault: Boolean = true,
     val daemonEndpoint: String = "unix",
 )

@@ -173,6 +173,13 @@ class UnixSocketEngine(
     }
 
     @Suppress("UNCHECKED_CAST")
+    override suspend fun expandPlaylist(url: String): List<String> {
+        val map = requireOkResult(rpc("expand_playlist", """{"url":${escapeJson(url)}}""")) as? Map<String, Any?>
+        val list = map?.get("urls") as? List<Any?> ?: return listOf(url)
+        return list.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.ifEmpty { listOf(url) }
+    }
+
+    @Suppress("UNCHECKED_CAST")
     override suspend fun listJobs(): List<DownloadJob> {
         val list = (requireOkResult(rpc("list_jobs")) as? List<Any?>) ?: emptyList()
         return list.mapNotNull { (it as? Map<String, Any?>)?.let(::parseJob) }

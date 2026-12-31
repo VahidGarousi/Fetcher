@@ -8,12 +8,20 @@ import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.OutputMode
+import dev.ytdl.shared.model.QueueView
 import dev.ytdl.shared.model.ResolvedMedia
+import dev.ytdl.shared.model.SimpleQualityPreset
+import dev.ytdl.shared.model.ThemeMode
+import dev.ytdl.shared.model.ThemePreset
 import dev.ytdl.shared.model.VideoFilter
 import dev.ytdl.shared.model.VideoFormatOption
+import dev.ytdl.shared.model.isPlaylistUrl
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderReducer
 import dev.ytdl.shared.mvi.DownloaderState
+import dev.ytdl.shared.theme.docBoxPalette
+import dev.ytdl.shared.theme.fetchlyPalette
+import dev.ytdl.shared.theme.resolvePalette
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,12 +29,19 @@ import kotlin.test.assertTrue
 
 class DownloaderReducerTest {
     @Test
-    fun filtersByCategoryAndSearch() {
+    fun filtersByViewCategoryAndSearch() {
         val jobs = listOf(
-            DownloadJob(id = "1", url = "https://a", title = "Kotlin Talk", category = DownloadCategory.VIDEO),
-            DownloadJob(id = "2", url = "https://b", title = "Piano Track", category = DownloadCategory.AUDIO),
+            DownloadJob(id = "1", url = "https://a", title = "Kotlin Talk", category = DownloadCategory.VIDEO, status = JobStatus.DOWNLOADING),
+            DownloadJob(id = "2", url = "https://b", title = "Piano Track", category = DownloadCategory.AUDIO, status = JobStatus.COMPLETED),
         )
         val loaded = DownloaderReducer.reduce(DownloaderState(), DownloaderIntent.JobsLoaded(jobs, connected = true))
+
+        val activeOnly = DownloaderReducer.reduce(loaded, DownloaderIntent.SelectView(QueueView.ACTIVE))
+        assertEquals(listOf("1"), activeOnly.visibleJobs.map { it.id })
+
+        val doneOnly = DownloaderReducer.reduce(loaded, DownloaderIntent.SelectView(QueueView.DONE))
+        assertEquals(listOf("2"), doneOnly.visibleJobs.map { it.id })
+
         val audioOnly = DownloaderReducer.reduce(loaded, DownloaderIntent.SelectCategory(DownloadCategory.AUDIO))
         assertEquals(listOf("2"), audioOnly.visibleJobs.map { it.id })
 
@@ -41,6 +56,8 @@ class DownloaderReducerTest {
         state = DownloaderReducer.reduce(state, DownloaderIntent.UpdateDraftOutputMode(OutputMode.AUDIO_COPY))
         state = DownloaderReducer.reduce(state, DownloaderIntent.ToggleDraftDualSubs(true))
         state = DownloaderReducer.reduce(state, DownloaderIntent.SetLanguage(AppLanguage.FA))
+        state = DownloaderReducer.reduce(state, DownloaderIntent.SetThemePreset(ThemePreset.DOCBOX))
+        state = DownloaderReducer.reduce(state, DownloaderIntent.SetThemeMode(ThemeMode.LIGHT))
         state = DownloaderReducer.reduce(state, DownloaderIntent.SetSpeedLimitKbps(-5))
 
         assertTrue(state.addDialogOpen)
@@ -48,26 +65,49 @@ class DownloaderReducerTest {
         assertEquals(OutputMode.AUDIO_COPY, state.draft.outputMode)
         assertTrue(state.draft.dualSubs)
         assertEquals(AppLanguage.FA, state.settings.language)
+        assertEquals(ThemePreset.DOCBOX, state.settings.themePreset)
+        assertEquals(ThemeMode.LIGHT, state.settings.themeMode)
         assertEquals(0, state.settings.speedLimitKbps)
     }
 
     @Test
+    fun resolvesDocBoxAndFetchlyPalettes() {
+        assertEquals(docBoxPalette(ThemeMode.LIGHT), resolvePalette(ThemePreset.DOCBOX, ThemeMode.LIGHT))
+        assertEquals(docBoxPalette(ThemeMode.DARK), resolvePalette(ThemePreset.DOCBOX, ThemeMode.DARK))
+        assertEquals(fetchlyPalette(ThemeMode.LIGHT), resolvePalette(ThemePreset.FETCHLY, ThemeMode.LIGHT))
+        assertTrue(docBoxPalette(ThemeMode.LIGHT).isLight)
+        assertFalse(docBoxPalette(ThemeMode.DARK).isLight)
+    }
+
+    @Test
+    fun playlistDetectionAndPerItemOverrides() {
+        assertTrue(isPlaylistUrl("https://www.youtube.com/playlist?list=PL123"))
+        assertTrue(isPlaylistUrl("https://www.youtube.com/watch?v=abc&list=PL123"))
+        assertFalse(isPlaylistUrl("https://www.youtube.com/watch?v=abc"))
+
+        var state = DownloaderReducer.reduce(
+            DownloaderState(),
+            DownloaderIntent.PlaylistLoaded(listOf("https://youtu.be/1", "https://youtu.be/2")),
+        )
+        assertTrue(state.playlistDialogOpen)
+        assertEquals(2, state.playlistDraft.selectedCount)
+
+        state = DownloaderReducer.reduce(state, DownloaderIntent.SetPlaylistItemPreset(1, SimpleQualityPreset.AUDIO_MP3))
+        assertEquals(SimpleQualityPreset.FULL_HD, state.playlistDraft.items[0].preset)
+        assertEquals(SimpleQualityPreset.AUDIO_MP3, state.playlistDraft.items[1].preset)
+        assertTrue(state.playlistDraft.items[1].isCustomOverride)
+
+        state = DownloaderReducer.reduce(state, DownloaderIntent.TogglePlaylistItemChecked(0))
+        assertEquals(1, state.playlistDraft.selectedCount)
+    }
+
+    @Test
     fun persianStringsAndDigits() {
+        assertEquals("Fetchly", stringsFor(AppLanguage.EN).appTitle)
         assertTrue(stringsFor(AppLanguage.FA).isRtl)
         assertFalse(stringsFor(AppLanguage.EN).isRtl)
         assertEquals("۴۲%", localizeDigits("42%", usePersian = true))
         assertEquals("42%", localizeDigits("42%", usePersian = false))
-    }
-
-    @Test
-    fun jobProgressAndActiveFlag() {
-        val active = DownloadJob(id = "1", url = "u", title = "t", status = JobStatus.DOWNLOADING, downloadedBytes = 50, totalBytes = 100)
-        assertTrue(active.isActive)
-        assertEquals(0.5f, active.progress)
-
-        val done = active.copy(status = JobStatus.COMPLETED, downloadedBytes = 100)
-        assertFalse(done.isActive)
-        assertEquals(1.0f, done.progress)
     }
 
     @Test

@@ -24,18 +24,18 @@ compose.desktop {
         mainClass = "dev.ytdl.desktop.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.AppImage, TargetFormat.Deb, TargetFormat.Dmg)
-            packageName = "ytdl"
-            packageVersion = "0.2.0"
-            description = "Fast, resumable downloader with Persian and English support"
+            packageName = "Fetchly"
+            packageVersion = "0.3.0"
+            description = "Simple, fast YouTube & media downloader with Fetchly, DocBox & Omarchy themes"
             vendor = "Vahid Garousi"
             linux {
-                packageName = "ytdl"
+                packageName = "fetchly"
                 menuGroup = "Network"
                 shortcut = true
             }
             macOS {
-                bundleID = "dev.ytdl.app"
-                dockName = "ytdl"
+                bundleID = "dev.fetchly.app"
+                dockName = "Fetchly"
             }
         }
     }

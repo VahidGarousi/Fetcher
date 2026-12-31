@@ -94,7 +94,7 @@ class DaemonService:
             cfg = load_config()
             output_dir = str(params.get("output_dir") or cfg.output_dir)
             category = str(params.get("category") or classify_category(url))
-            if category == "other":
+            if category not in ALL_CATEGORIES:
                 category = "video"
             sub_langs_raw = params.get("sub_langs") or []
             job = self.store.add_job(
