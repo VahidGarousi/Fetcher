@@ -1,0 +1,49 @@
+name: Sync Omarchy Plugin
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "omarchy-plugin/**"
+      - ".github/workflows/sync-omarchy-plugin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      SYNC_TOKEN: ${{ secrets.OMARCHY_PLUGIN_SYNC_TOKEN }}
+    steps:
+      - name: Check sync token availability
+        id: check
+        run: |
+          if [ -n "$SYNC_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "OMARCHY_PLUGIN_SYNC_TOKEN not set; skipping automatic mirror to VahidGarousi/omarchy-fetchly."
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.check.outputs.enabled == 'true'
+
+      - name: Mirror omarchy-plugin/ to VahidGarousi/omarchy-fetchly
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          git clone "https://x-access-token:${SYNC_TOKEN}@github.com/VahidGarousi/omarchy-fetchly.git" /tmp/omarchy-fetchly
+          rsync -av --delete --exclude '.git' --exclude '.github' omarchy-plugin/ /tmp/omarchy-fetchly/
+          cd /tmp/omarchy-fetchly
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Already in sync."
+          else
+            COMMIT_SHA="${GITHUB_SHA:0:7}"
+            git commit -m "chore: sync from VahidGarousi/Fetchly@${COMMIT_SHA}"
+            git push origin main
+          fi

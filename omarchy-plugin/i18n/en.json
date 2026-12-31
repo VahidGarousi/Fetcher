@@ -1,9 +1,10 @@
 {
-  "title": "ytdl Downloader",
-  "tooltip_online": "ytdl daemon connected",
-  "tooltip_offline": "ytdl daemon offline",
-  "active_prefix": "Active / Total",
-  "daemon_offline": "Daemon offline. Click Start daemon or run: ytdl daemon",
-  "open_app": "Open App",
-  "start_daemon": "Start daemon"
+  "title": "Fetchly",
+  "tooltip_online": "Fetchly daemon connected",
+  "tooltip_offline": "Fetchly daemon offline",
+  "active_summary": "%1 active · %2 total",
+  "daemon_offline": "Daemon offline. Click Start daemon or open Fetchly.",
+  "open_app": "Open Fetchly",
+  "start_daemon": "Start daemon",
+  "refresh": "Refresh"
 }

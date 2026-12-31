@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "vahid.downloader",
-  "name": "ytdl Downloader",
-  "version": "0.2.0",
+  "id": "io.github.vahidgarousi.fetchly",
+  "name": "Fetchly",
+  "version": "1.0.0",
   "author": "Vahid Garousi",
   "license": "MIT",
-  "description": "Quick download queue status, paste-to-queue, and launcher for the ytdl desktop app",
+  "description": "Queue status, quick launcher, and daemon control for the Fetchly media downloader.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,9 +13,9 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "ytdl Downloader",
-    "description": "Shows active ytdl queue count with quick add and open-app popup",
-    "category": "Tools",
+    "displayName": "Fetchly",
+    "description": "Shows active Fetchly downloads with quick launch and daemon controls.",
+    "category": "Utilities",
     "defaultSection": "right",
     "allowMultiple": false
   }

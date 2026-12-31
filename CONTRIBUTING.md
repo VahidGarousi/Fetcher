@@ -44,6 +44,18 @@ All tests should pass without requiring live YouTube network access. Media tests
 
 Larger features in this repository are tracked with [OpenSpec](openspec/) proposals and specs alongside GitHub issues (see [ROADMAP.md](ROADMAP.md)). Bug fixes and small polish PRs do not require a full proposal.
 
+## Omarchy Shell Plugin Sync
+
+The Omarchy bar widget lives in [omarchy-plugin/](omarchy-plugin/) as the single source of truth and is mirrored to the marketplace repository [VahidGarousi/omarchy-fetchly](https://github.com/VahidGarousi/omarchy-fetchly).
+
+After editing anything under `omarchy-plugin/`, validate and sync both repos together:
+
+```bash
+./scripts/sync-omarchy-plugin.sh --push "fix(plugin): ..."
+```
+
+(On GitHub, `.github/workflows/sync-omarchy-plugin.yml` also mirrors `omarchy-plugin/` automatically on push to `main` whenever `OMARCHY_PLUGIN_SYNC_TOKEN` is configured.)
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).
