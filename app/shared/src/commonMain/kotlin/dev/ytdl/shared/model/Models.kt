@@ -497,7 +497,7 @@ data class UpdatePreferences(
 )
 
 data class UpdateStatus(
-    val appVersion: String = "0.4.2",
+    val appVersion: String = "1.0.0",
     val appLatest: String? = null,
     val appUpdateAvailable: Boolean = false,
     val appReleaseUrl: String = "https://github.com/VahidGarousi/downloader/releases",

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fetchly — Download for Linux, macOS, Android & CLI</title>
+  <meta name="description" content="Calm, fast, open-source YouTube & media downloader with smart format picking, playlist batching, in-app GitHub updates, and privacy-first bug reporting." />
+  <style>
+    :root {
+      --bg: #0c0f16;
+      --surface: #141923;
+      --elevated: #1c2331;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #262f42;
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.16);
+      --success: #10b981;
+      --radius: 14px;
+    }
+    html[data-theme="light"] {
+      --bg: #f4f6fa;
+      --surface: #ffffff;
+      --elevated: #f1f5f9;
+      --fg: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #4f46e5;
+      --accent-soft: #eef2ff;
+      --success: #059669;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.55;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 48px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; }
+    .logo {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: var(--accent); color: #fff;
+      display: grid; place-items: center; font-size: 20px;
+    }
+    .nav-actions { display: flex; gap: 10px; align-items: center; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 14px;
+      text-decoration: none; border: 1px solid var(--border);
+      background: var(--surface); color: var(--fg); cursor: pointer;
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .hero { text-align: center; margin-bottom: 44px; }
+    .pill {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+      font-size: 12px; font-weight: 700; margin-bottom: 14px;
+    }
+    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.12; margin: 0 0 14px; letter-spacing: -0.03em; }
+    .lead { color: var(--muted); font-size: 17px; max-width: 640px; margin: 0 auto 26px; }
+    .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 36px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 16px; display: flex; align-items: center; justify-content: space-between; }
+    .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--elevated); color: var(--muted); font-weight: 600; }
+    .card p { color: var(--muted); font-size: 13.5px; margin: 6px 0 12px; }
+    pre {
+      margin: 0; padding: 11px 12px; border-radius: 10px;
+      background: var(--bg); border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; overflow-x: auto; color: var(--fg);
+    }
+    h2 { margin: 44px 0 12px; font-size: 22px; }
+    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .feat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; font-size: 13.5px; color: var(--muted); }
+    .feat strong { display: block; color: var(--fg); margin-bottom: 4px; }
+    footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand"><div class="logo">↓</div>Fetchly</div>
+      <div class="nav-actions">
+        <button class="btn" id="themeBtn" onclick="toggleTheme()">☀ Light</button>
+        <a class="btn" href="https://github.com/VahidGarousi/downloader">GitHub</a>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="pill">Open Source · MIT License · v1.0.0</div>
+      <h1>Save YouTube videos & playlists<br/>without the hassle.</h1>
+      <p class="lead">
+        Smart format &amp; codec picking, playlist batching, in-app GitHub updates, one-confirm keyring/codec setup, and privacy-first bug reporting — across Desktop, Android, and CLI.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/VahidGarousi/downloader/releases/latest">↓ Download Latest Release</a>
+        <a class="btn" href="https://github.com/VahidGarousi/downloader/issues/new/choose">Report a Bug</a>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Ubuntu / Pop!_OS <span class="tag">.deb</span></h3>
+        <p>Download <code>fetchly_*.deb</code> from the latest GitHub Release and install:</p>
+        <pre>sudo dpkg -i fetchly_*.deb</pre>
+      </div>
+      <div class="card">
+        <h3>Omarchy / Arch Linux <span class="tag">portable</span></h3>
+        <p>Extract <code>Fetchly-linux-x86_64.tar.gz</code> and run directly:</p>
+        <pre>tar -xzf Fetchly-linux-x86_64.tar.gz
+./Fetchly/bin/Fetchly</pre>
+      </div>
+      <div class="card">
+        <h3>macOS <span class="tag">.dmg</span></h3>
+        <p>Open <code>Fetchly-*.dmg</code> and drag Fetchly into Applications.</p>
+        <pre>open Fetchly-1.0.0.dmg</pre>
+      </div>
+      <div class="card">
+        <h3>Android <span class="tag">.apk</span></h3>
+        <p>Install the companion APK and point Settings → Daemon address to your PC:</p>
+        <pre>ytdl daemon --tcp 0.0.0.0:47890</pre>
+      </div>
+      <div class="card">
+        <h3>Interactive CLI <span class="tag">gum</span></h3>
+        <p>Omarchy-style arrow-key menus in your terminal:</p>
+        <pre>uv tool install git+https://github.com/VahidGarousi/downloader.git
+fetchly</pre>
+      </div>
+      <div class="card">
+        <h3>AI Agents &amp; Scripts <span class="tag">JSON / RPC</span></h3>
+        <p>Structured output and NDJSON daemon socket for automation:</p>
+        <pre>fetchly doctor --json
+fetchly download "URL" --quality 1080p --json</pre>
+      </div>
+    </section>
+
+    <h2>Built for everyday users</h2>
+    <div class="features">
+      <div class="feat"><strong>Plays everywhere</strong>Defaults to H.264 + AAC MP4 so videos don't show black screens.</div>
+      <div class="feat"><strong>Smart Playlists</strong>Thumbnails, durations, auto-skip saved videos, and per-video Customize.</div>
+      <div class="feat"><strong>In-App GitHub Updates</strong>Updates Fetchly &amp; yt-dlp with SHA-256 verification and proxy toggle.</div>
+      <div class="feat"><strong>Privacy-First Reports</strong>Auto-redacts paths/tokens and previews everything before opening GitHub.</div>
+    </div>
+
+    <footer>
+      <span>Fetchly · Open source under MIT</span>
+      <span>
+        <a href="https://github.com/VahidGarousi/downloader/releases">Releases</a> ·
+        <a href="https://github.com/VahidGarousi/downloader/blob/main/CHANGELOG.md">Changelog</a> ·
+        <a href="https://github.com/VahidGarousi/downloader/issues">Issues</a>
+      </span>
+    </footer>
+  </div>
+  <script>
+    function toggleTheme() {
+      const root = document.documentElement;
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      document.getElementById("themeBtn").textContent = next === "dark" ? "☀ Light" : "☾ Dark";
+    }
+  </script>
+</body>
+</html>
