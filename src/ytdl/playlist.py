@@ -107,12 +107,22 @@ def _pick_thumbnail(entry: dict[str, object], video_id: str | None) -> str | Non
 def expand_playlist_details(
     url: str,
     *,
-    executable: str = "yt-dlp",
+    executable: str | None = None,
+    cookies_from_browser: str | None = None,
+    cookies_file: str | None = None,
     timeout: float = 30.0,
     runner: RunnerFn | None = None,
 ) -> dict[str, object]:
     """Expand a playlist URL returning title, cover thumbnail, and per-item metadata."""
-    cmd = [executable, "--flat-playlist", "--dump-single-json", "--no-warnings", url]
+    from ytdl.updater import resolve_ytdlp_executable
+
+    exe = executable or resolve_ytdlp_executable()
+    cmd = [exe, "--flat-playlist", "--dump-single-json", "--no-warnings"]
+    if cookies_from_browser:
+        cmd.extend(["--cookies-from-browser", cookies_from_browser])
+    elif cookies_file:
+        cmd.extend(["--cookies", cookies_file])
+    cmd.append(url)
     try:
         completed = (
             runner(cmd)
@@ -122,7 +132,7 @@ def expand_playlist_details(
     except subprocess.TimeoutExpired as exc:
         raise NetworkTimeoutError(f"Playlist expansion timed out for {url}") from exc
     except OSError as exc:
-        raise BackendError(f"Failed to execute {executable}: {exc}") from exc
+        raise BackendError(f"Failed to execute {exe}: {exc}") from exc
 
     if completed.returncode != 0:
         raise BackendError(f"Playlist expansion failed: {completed.stderr.strip()}")
@@ -138,6 +148,9 @@ def expand_playlist_details(
     for entry in entries:
         if not isinstance(entry, dict):
             continue
+        raw_title = str(entry.get("title") or "").strip()
+        if raw_title in {"[Deleted video]", "[Private video]"}:
+            continue
         raw_id = str(entry.get("id") or "").strip() or None
         raw_url = entry.get("url") or entry.get("webpage_url")
         if not raw_url:
@@ -152,7 +165,7 @@ def expand_playlist_details(
         items.append({
             "url": item_url,
             "video_id": video_id or "",
-            "title": str(entry.get("title") or item_url),
+            "title": raw_title or item_url,
             "duration_seconds": duration,
             "thumbnail_url": thumb,
         })

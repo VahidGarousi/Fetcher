@@ -3,6 +3,7 @@ package dev.ytdl.shared.engine
 import dev.ytdl.shared.model.AddJobDraft
 import dev.ytdl.shared.model.AppSettings
 import dev.ytdl.shared.model.DownloadJob
+import dev.ytdl.shared.model.MediaComponentInfo
 import dev.ytdl.shared.model.MediaEnvStatus
 import dev.ytdl.shared.model.PlaylistDetails
 import dev.ytdl.shared.model.PlaylistItemDraft
@@ -36,7 +37,7 @@ interface DownloaderEngine {
     suspend fun checkUpdates(): UpdateStatus = UpdateStatus()
     suspend fun runUpdates(prefs: UpdatePreferences, install: Boolean, proxyUrl: String): UpdateStatus = checkUpdates()
     suspend fun updateEngine(): UpdateReceipt = UpdateReceipt(status = "unsupported", message = "Engine update unavailable")
-    suspend fun setBrowserCookies(browser: String) {}
+    suspend fun setBrowserCookies(browser: String): MediaComponentInfo? = null
     suspend fun checkMediaEnv(): MediaEnvStatus = MediaEnvStatus()
     suspend fun installMediaComponent(id: String, confirmed: Boolean): UpdateReceipt =
         UpdateReceipt(status = "unsupported", message = "System installs unavailable on this platform")

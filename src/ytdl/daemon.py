@@ -15,17 +15,25 @@ from ytdl.config import load_config, resolve_download_stem, save_config
 from ytdl.downloader import ResumableDownloader
 from ytdl.updater import (
     check_updates,
+    detect_browser_profiles,
     detect_media_environment,
     diagnose_error,
     get_local_engine_info,
     install_engine_pack,
     install_media_component,
+    normalize_browser_cookie_spec,
     probe_video_codec,
     run_updates,
     update_engine,
 )
 
+import re
+
 _ALLOWED_BROWSERS = {"", "chrome", "firefox", "chromium", "brave", "edge", "safari", "opera", "vivaldi"}
+_BROWSER_SPEC_RE = re.compile(
+    r"^(chrome|firefox|chromium|brave|edge|safari|opera|vivaldi)(\+[a-z0-9]+)?(:[A-Za-z0-9 ._-]+)?$",
+    re.IGNORECASE,
+)
 from ytdl.media import MediaMetadata, SubtitleInput, process_outputs
 from ytdl.models import ResolvedStream
 from ytdl.paths import resolve_paths
@@ -269,7 +277,12 @@ class DaemonService:
             if not url:
                 raise ValueError("url is required")
             if is_playlist_url(url):
-                return expand_playlist_details(url)
+                cfg = load_config()
+                return expand_playlist_details(
+                    url,
+                    cookies_from_browser=cfg.cookies_from_browser,
+                    cookies_file=cfg.cookies_file,
+                )
             return {
                 "title": "",
                 "thumbnail_url": None,
@@ -323,13 +336,27 @@ class DaemonService:
                 raise ValueError("pack_path and public_key_path are required")
             return install_engine_pack(Path(pack_path), Path(pub_key_path))
 
+        if method == "list_browser_profiles":
+            return detect_browser_profiles()
+
         if method == "set_browser_cookies":
-            browser = str(params.get("browser") or "").strip().lower()
-            if browser not in _ALLOWED_BROWSERS:
+            browser = str(params.get("browser") or "").strip()
+            if browser and not _BROWSER_SPEC_RE.match(browser):
                 raise ValueError(f"Unsupported browser for cookies: {browser!r}")
-            cfg = load_config().with_overrides(cookies_from_browser=browser)
+            normalized = normalize_browser_cookie_spec(browser) if browser else ""
+            cfg = load_config().with_overrides(cookies_from_browser=normalized)
             save_config(cfg)
-            return {"cookies_from_browser": cfg.cookies_from_browser or ""}
+            needs_install = None
+            if normalized and "+gnomekeyring" in normalized:
+                env = detect_media_environment()
+                for comp in env.get("components") or []:
+                    if isinstance(comp, dict) and comp.get("id") == "secretstorage" and comp.get("can_install"):
+                        needs_install = comp
+                        break
+            return {
+                "cookies_from_browser": cfg.cookies_from_browser or "",
+                "needs_install": needs_install,
+            }
 
         if method == "check_media_env":
             return detect_media_environment()

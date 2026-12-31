@@ -9,22 +9,40 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.ytdl.shared.mvi.DownloaderIntent
+import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.mvi.DownloaderStore
 import dev.ytdl.shared.ui.DownloaderApp
+import dev.ytdl.shared.ui.PlatformActions
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PlatformActions.init(this)
+        val prefs = getSharedPreferences("fetchly_prefs", MODE_PRIVATE)
+        val savedEndpoint = prefs.getString("daemon_endpoint", "10.0.2.2:47890") ?: "10.0.2.2:47890"
+        val (host, port) = parseEndpoint(savedEndpoint)
         setContent {
             val scope = rememberCoroutineScope()
-            val engine = remember { TcpDaemonEngine() }
-            val store = remember { DownloaderStore(engine = engine, scope = scope) }
+            val engine = remember(host, port) { TcpDaemonEngine(defaultHost = host, defaultPort = port) }
+            val store = remember {
+                DownloaderStore(
+                    engine = engine,
+                    scope = scope,
+                    initialState = DownloaderState(
+                        settings = dev.ytdl.shared.model.AppSettings(daemonEndpoint = "$host:$port"),
+                    ),
+                )
+            }
             val state by store.state.collectAsState()
 
             LaunchedEffect(Unit) {
                 store.dispatch(DownloaderIntent.Refresh)
+            }
+
+            LaunchedEffect(state.settings.daemonEndpoint) {
+                prefs.edit().putString("daemon_endpoint", state.settings.daemonEndpoint).apply()
             }
 
             LaunchedEffect(state.activeCount) {
@@ -40,5 +58,12 @@ class MainActivity : ComponentActivity() {
                 systemLanguageCode = Locale.getDefault().language,
             )
         }
+    }
+
+    private fun parseEndpoint(raw: String): Pair<String, Int> {
+        val cleaned = raw.trim().ifBlank { "10.0.2.2:47890" }
+        val host = cleaned.substringBefore(':').ifBlank { "10.0.2.2" }
+        val port = cleaned.substringAfter(':', "47890").toIntOrNull()?.takeIf { it in 1..65535 } ?: 47890
+        return host to port
     }
 }

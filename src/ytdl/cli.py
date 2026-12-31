@@ -134,9 +134,25 @@ def main(
     logging.getLogger(LOGGER_NAME).debug("Initialized CLI (version %s)", __version__)
     if ctx.invoked_subcommand is None:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            _launch_web()
+            if Path(sys.argv[0]).name == "fetchly":
+                _run_menu()
+            else:
+                _launch_web()
         else:
             typer.echo(ctx.get_help())
+
+
+def _run_menu() -> None:
+    from ytdl.interactive_cli import run_interactive_menu
+
+    def _dispatch(args: list[str]) -> None:
+        try:
+            app(args=args, standalone_mode=False)
+        except typer.Exit as exc:
+            if exc.exit_code not in (0, None):
+                Console().print(f"[yellow]Exited with status {exc.exit_code}[/yellow]")
+
+    run_interactive_menu(_dispatch)
 
 
 def _render_doctor_table(results: list[ToolCheckResult]) -> None:
@@ -692,6 +708,82 @@ def tui(
 ) -> None:
     """Launch the full-screen terminal GUI (single-step video + audio/MP3 picker)."""
     _launch_tui(initial_url=url or "")
+
+
+@app.command()
+def menu() -> None:
+    """Open the Omarchy-style interactive CLI menu (arrow keys via gum)."""
+    _run_menu()
+
+
+@app.command()
+def playlist(
+    url: Annotated[
+        str | None,
+        typer.Argument(help="YouTube playlist URL to browse and select videos from."),
+    ] = None,
+) -> None:
+    """Interactively pick videos from a playlist and download them."""
+    from ytdl.interactive_cli import interactive_playlist_download
+
+    args = interactive_playlist_download(url)
+    if args:
+        app(args=args, standalone_mode=False)
+
+
+@app.command()
+def update(
+    check_only: Annotated[
+        bool,
+        typer.Option("--check-only", help="Check GitHub Releases without downloading."),
+    ] = False,
+    pre_release: Annotated[
+        bool,
+        typer.Option("--pre-release", help="Include pre-release versions."),
+    ] = False,
+    proxy: Annotated[
+        str | None,
+        typer.Option("--proxy", help="HTTP/SOCKS5 proxy URL for GitHub requests."),
+    ] = None,
+) -> None:
+    """Check or update Fetchly and yt-dlp directly from GitHub Releases."""
+    from ytdl.updater import run_updates
+
+    cfg = load_config()
+    status = run_updates(
+        app_prerelease=pre_release,
+        engine_prerelease=pre_release,
+        install=not check_only,
+        proxy_url=proxy,
+        cookies_from_browser=cfg.cookies_from_browser,
+    )
+    console = Console()
+    console.print(f"[bold]Fetchly:[/bold] {status.get('app_status_text')}")
+    console.print(f"[bold]yt-dlp:[/bold]  {status.get('engine_status_text')}")
+    console.print(f"[bold]Packs:[/bold]   {status.get('packs_status_text')}")
+
+
+@app.command()
+def codecs(
+    install: Annotated[
+        str | None,
+        typer.Option("--install", help="Install a missing component (mpv, ffmpeg, dav1d) after confirmation."),
+    ] = None,
+) -> None:
+    """Inspect playback codecs/players and optionally install missing ones with confirmation."""
+    from ytdl.interactive_cli import confirm, render_codecs_table
+    from ytdl.updater import detect_media_environment, install_media_component
+
+    env = detect_media_environment()
+    render_codecs_table(env)
+    if install:
+        if confirm(f"Install '{install}' using your OS package manager?"):
+            receipt = install_media_component(install, confirmed=True)
+            Console().print(receipt["message"])
+            if receipt["status"] != "verified":
+                raise typer.Exit(code=1)
+        else:
+            Console().print("Cancelled.")
 
 
 @app.command()

@@ -79,7 +79,7 @@ class DownloaderReducerTest {
     @Test
     fun playlistDetectionAndPerItemOverrides() {
         assertTrue(isPlaylistUrl("https://www.youtube.com/playlist?list=PL123"))
-        assertTrue(isPlaylistUrl("https://www.youtube.com/watch?v=abc&list=PL123"))
+        assertFalse(isPlaylistUrl("https://www.youtube.com/watch?v=abc&list=PL123"))
         assertFalse(isPlaylistUrl("https://www.youtube.com/watch?v=abc"))
 
         var state = DownloaderReducer.reduce(

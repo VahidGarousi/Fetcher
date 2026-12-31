@@ -282,7 +282,7 @@ def test_signed_engine_pack_verify_install_and_reject_tampering(tmp_path: Path) 
 def test_media_env_and_confirmed_codec_install(tmp_path: Path) -> None:
     env = detect_media_environment()
     ids = {c["id"] for c in env["components"]}
-    assert ids == {"ffmpeg", "dav1d", "mpv"}
+    assert ids == {"ffmpeg", "dav1d", "mpv", "secretstorage"}
 
     # Must strictly refuse without explicit user confirmation
     with pytest.raises(ValueError, match="confirmation"):
