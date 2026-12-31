@@ -20,7 +20,7 @@ object LinuxTrayBridge {
         runCatching {
             val probe = ProcessBuilder(
                 py, "-c",
-                "import gi; gi.require_version('Gtk','3.0'); " +
+                "import gi\ngi.require_version('Gtk','3.0')\n" +
                     "try:\n gi.require_version('AyatanaAppIndicator3','0.1')\n" +
                     "except ValueError:\n gi.require_version('AppIndicator3','0.1')",
             )
@@ -54,7 +54,9 @@ object LinuxTrayBridge {
     }
 
     private fun extractResource(name: String, destDir: File): File? = runCatching {
-        val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(name) ?: return@runCatching null
+        val stream = LinuxTrayBridge::class.java.classLoader?.getResourceAsStream(name)
+            ?: Thread.currentThread().contextClassLoader?.getResourceAsStream(name)
+            ?: return@runCatching null
         destDir.mkdirs()
         val out = File(destDir, name)
         stream.use { input -> out.outputStream().use { input.copyTo(it) } }
