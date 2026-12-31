@@ -116,6 +116,20 @@ class DownloaderReducerTest {
     }
 
     @Test
+    fun prefersMediaFileOverSubtitlesAndFormatsSize() {
+        val job = DownloadJob(
+            id = "1",
+            url = "https://www.youtube.com/watch?v=XprUPQyZZEA",
+            title = "Ship an app",
+            status = JobStatus.COMPLETED,
+            downloadedBytes = 220_171_600L,
+            outputPaths = listOf("/tmp/video.fa.srt", "/tmp/video.mkv"),
+        )
+        assertEquals("/tmp/video.mkv", job.primaryMediaPath)
+        assertEquals("209.9 MB", job.formattedSize)
+    }
+
+    @Test
     fun persianStringsAndDigits() {
         assertEquals("Fetchly", stringsFor(AppLanguage.EN).appTitle)
         assertTrue(stringsFor(AppLanguage.FA).isRtl)

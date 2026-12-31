@@ -120,6 +120,7 @@ sealed interface DownloaderIntent {
     data class JobsLoaded(val jobs: List<DownloadJob>, val connected: Boolean) : DownloaderIntent
     data class SettingsLoaded(val settings: AppSettings) : DownloaderIntent
     data class EngineFailed(val message: String) : DownloaderIntent
+    data class ShowNotice(val message: String) : DownloaderIntent
 }
 
 sealed interface DownloaderEffect {
@@ -350,5 +351,6 @@ object DownloaderReducer {
             daemonConnected = false,
             errorMessage = intent.message,
         )
+        is DownloaderIntent.ShowNotice -> state.copy(errorMessage = intent.message)
     }
 }
