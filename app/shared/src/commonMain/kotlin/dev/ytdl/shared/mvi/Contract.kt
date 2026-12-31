@@ -6,6 +6,7 @@ import dev.ytdl.shared.model.AppSettings
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.OutputMode
+import dev.ytdl.shared.model.PlaylistDetails
 import dev.ytdl.shared.model.PlaylistDraft
 import dev.ytdl.shared.model.PlaylistItemDraft
 import dev.ytdl.shared.model.PostAction
@@ -84,6 +85,7 @@ sealed interface DownloaderIntent {
     // Playlist batch & master-detail intents
     data object ClosePlaylistDialog : DownloaderIntent
     data class PlaylistLoaded(val urls: List<String>) : DownloaderIntent
+    data class PlaylistDetailsLoaded(val details: PlaylistDetails) : DownloaderIntent
     data class PlaylistFailed(val message: String) : DownloaderIntent
     data class TogglePlaylistItemChecked(val index: Int) : DownloaderIntent
     data object TogglePlaylistSelectAll : DownloaderIntent
@@ -236,6 +238,22 @@ object DownloaderReducer {
                     isLoading = false,
                     error = null,
                     items = items,
+                    selectedItemIndex = null,
+                ),
+            )
+        }
+        is DownloaderIntent.PlaylistDetailsLoaded -> {
+            val applied = intent.details.items.mapIndexed { idx, item ->
+                item.copy(index = idx, preset = state.playlistDraft.defaultPreset)
+            }
+            state.copy(
+                playlistDialogOpen = true,
+                playlistDraft = state.playlistDraft.copy(
+                    title = intent.details.title,
+                    thumbnailUrl = intent.details.thumbnailUrl,
+                    isLoading = false,
+                    error = null,
+                    items = applied,
                     selectedItemIndex = null,
                 ),
             )

@@ -8,10 +8,13 @@ import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.OutputMode
+import dev.ytdl.shared.model.PlaylistDetails
+import dev.ytdl.shared.model.PlaylistItemDraft
 import dev.ytdl.shared.model.RankingProfile
 import dev.ytdl.shared.model.ResolvedMedia
 import dev.ytdl.shared.model.SubtitleOption
 import dev.ytdl.shared.model.VideoFormatOption
+import dev.ytdl.shared.model.deriveYouTubeThumbnail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -159,6 +162,7 @@ class TcpDaemonEngine(
                 url = obj.optString("url", url),
                 uploader = obj.optString("uploader").takeIf { it.isNotBlank() },
                 durationSeconds = if (obj.isNull("duration_seconds")) null else obj.optInt("duration_seconds"),
+                thumbnailUrl = obj.optString("thumbnail_url").takeIf { it.isNotBlank() } ?: deriveYouTubeThumbnail(url),
                 chaptersCount = obj.optInt("chapters_count", 0),
                 videos = videos,
                 audios = audios,
@@ -169,6 +173,41 @@ class TcpDaemonEngine(
     override suspend fun expandPlaylist(url: String): List<String> = withContext(Dispatchers.IO) {
         val obj = requireOk(rpc("expand_playlist", JSONObject().put("url", url))) as? JSONObject
         obj?.optJSONArray("urls")?.toStringList().orEmpty().ifEmpty { listOf(url) }
+    }
+
+    override suspend fun expandPlaylistDetails(url: String): PlaylistDetails = withContext(Dispatchers.IO) {
+        val obj = requireOk(rpc("expand_playlist", JSONObject().put("url", url))) as? JSONObject
+        val arr = obj?.optJSONArray("items")
+        val items = if (arr != null && arr.length() > 0) {
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val it = arr.optJSONObject(i) ?: continue
+                    val itemUrl = it.optString("url").takeIf(String::isNotBlank) ?: continue
+                    add(
+                        PlaylistItemDraft(
+                            index = i,
+                            url = itemUrl,
+                            title = it.optString("title").ifBlank { itemUrl },
+                            durationSeconds = if (it.isNull("duration_seconds")) null else it.optInt("duration_seconds"),
+                            thumbnailUrl = it.optString("thumbnail_url").takeIf(String::isNotBlank)
+                                ?: deriveYouTubeThumbnail(itemUrl),
+                        )
+                    )
+                }
+            }
+        } else {
+            val urls = obj?.optJSONArray("urls")?.toStringList().orEmpty()
+            urls.mapIndexed { idx, u ->
+                PlaylistItemDraft(index = idx, url = u, title = "Video ${idx + 1}", thumbnailUrl = deriveYouTubeThumbnail(u))
+            }
+        }
+        val cover = obj?.optString("thumbnail_url")?.takeIf(String::isNotBlank)
+            ?: items.firstOrNull()?.thumbnailUrl
+        PlaylistDetails(
+            title = obj?.optString("title").orEmpty(),
+            thumbnailUrl = cover,
+            items = items,
+        )
     }
 
     override suspend fun listJobs(): List<DownloadJob> = withContext(Dispatchers.IO) {

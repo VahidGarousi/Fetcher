@@ -88,6 +88,85 @@ def expand_playlist_url(
     return urls[slice_start:slice_end]
 
 
+def _pick_thumbnail(entry: dict[str, object], video_id: str | None) -> str | None:
+    thumb = entry.get("thumbnail")
+    if isinstance(thumb, str) and thumb.startswith("http"):
+        return thumb
+    thumbs = entry.get("thumbnails")
+    if isinstance(thumbs, list) and thumbs:
+        for candidate in reversed(thumbs):
+            if isinstance(candidate, dict):
+                turl = candidate.get("url")
+                if isinstance(turl, str) and turl.startswith("http"):
+                    return turl
+    if video_id:
+        return f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg"
+    return None
+
+
+def expand_playlist_details(
+    url: str,
+    *,
+    executable: str = "yt-dlp",
+    timeout: float = 30.0,
+    runner: RunnerFn | None = None,
+) -> dict[str, object]:
+    """Expand a playlist URL returning title, cover thumbnail, and per-item metadata."""
+    cmd = [executable, "--flat-playlist", "--dump-single-json", "--no-warnings", url]
+    try:
+        completed = (
+            runner(cmd)
+            if runner is not None
+            else subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise NetworkTimeoutError(f"Playlist expansion timed out for {url}") from exc
+    except OSError as exc:
+        raise BackendError(f"Failed to execute {executable}: {exc}") from exc
+
+    if completed.returncode != 0:
+        raise BackendError(f"Playlist expansion failed: {completed.stderr.strip()}")
+
+    try:
+        payload = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise BackendError(f"Invalid playlist JSON: {exc}") from exc
+
+    entries = payload.get("entries") or []
+    items: list[dict[str, object]] = []
+    urls: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        raw_id = str(entry.get("id") or "").strip() or None
+        raw_url = entry.get("url") or entry.get("webpage_url")
+        if not raw_url:
+            continue
+        text = str(raw_url)
+        item_url = text if text.startswith("http") else f"https://www.youtube.com/watch?v={text}"
+        video_id = raw_id or (text if not text.startswith("http") else None)
+        thumb = _pick_thumbnail(entry, video_id)
+        dur_raw = entry.get("duration")
+        duration = int(dur_raw) if isinstance(dur_raw, (int, float)) else None
+        urls.append(item_url)
+        items.append({
+            "url": item_url,
+            "video_id": video_id or "",
+            "title": str(entry.get("title") or item_url),
+            "duration_seconds": duration,
+            "thumbnail_url": thumb,
+        })
+
+    pl_thumb = _pick_thumbnail(payload, None) or (items[0]["thumbnail_url"] if items else None)
+    return {
+        "title": str(payload.get("title") or ""),
+        "thumbnail_url": pl_thumb,
+        "urls": urls,
+        "items": items,
+        "count": len(items),
+    }
+
+
 def expand_urls(
     urls: Sequence[str],
     *,

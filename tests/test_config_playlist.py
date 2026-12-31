@@ -19,7 +19,7 @@ from ytdl.config import (
 )
 from ytdl.paths import default_downloads_dir
 from ytdl.models import VideoInfo
-from ytdl.playlist import BatchItemResult, expand_playlist_url, is_playlist_url, run_batch
+from ytdl.playlist import BatchItemResult, expand_playlist_details, expand_playlist_url, is_playlist_url, run_batch
 
 runner = CliRunner()
 
@@ -107,6 +107,33 @@ def test_playlist_detection_expansion_and_range() -> None:
         "https://www.youtube.com/watch?v=vid2",
         "https://www.youtube.com/watch?v=vid3",
     ]
+
+
+def test_expand_playlist_details_returns_thumbnails() -> None:
+    payload = {
+        "title": "KMP Series",
+        "entries": [
+            {"id": "vid1", "url": "vid1", "title": "Intro", "duration": 120},
+            {
+                "id": "vid2",
+                "url": "https://www.youtube.com/watch?v=vid2",
+                "title": "Deep Dive",
+                "thumbnails": [{"url": "https://i.ytimg.com/vi/vid2/hqdefault.jpg"}],
+            },
+        ],
+    }
+
+    def fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=json.dumps(payload), stderr="")
+
+    details = expand_playlist_details("https://www.youtube.com/playlist?list=PL123", runner=fake_runner)
+    assert details["title"] == "KMP Series"
+    assert details["thumbnail_url"] == "https://i.ytimg.com/vi/vid1/mqdefault.jpg"
+    items = details["items"]
+    assert isinstance(items, list) and len(items) == 2
+    assert items[0]["title"] == "Intro"
+    assert items[0]["thumbnail_url"] == "https://i.ytimg.com/vi/vid1/mqdefault.jpg"
+    assert items[1]["thumbnail_url"] == "https://i.ytimg.com/vi/vid2/hqdefault.jpg"
 
 
 def test_run_batch_isolates_failures() -> None:
