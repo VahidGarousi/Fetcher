@@ -13,9 +13,11 @@ import dev.ytdl.shared.engine.UnixSocketEngine
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.mvi.DownloaderStore
+import dev.ytdl.shared.model.AppUpdateProgress
 import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.ui.DownloaderApp
 import dev.ytdl.shared.ui.IssueReporter
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -47,10 +49,14 @@ fun main(args: Array<String>) {
         prevHandler?.uncaughtException(thread, throwable)
     }
 
+    // Recover cleanly if a previous self-update was interrupted by shutdown or crash.
+    val recoveryNotice = AppSelfUpdater.recoverOnStartup()
+
     application {
         val scope = rememberCoroutineScope()
         val engine = remember { UnixSocketEngine.forCurrentOs() }
         val initialSettings = remember { UiPrefs.load() }
+        val updateJobRef = remember { arrayOfNulls<Job>(1) }
         val previousCrash = remember {
             val f = crashFile()
             if (f.isFile) {
@@ -66,6 +72,7 @@ fun main(args: Array<String>) {
                 initialState = DownloaderState(
                     settings = initialSettings,
                     pendingCrashBanner = previousCrash,
+                    errorMessage = recoveryNotice,
                 ),
             )
         }
@@ -96,13 +103,51 @@ fun main(args: Array<String>) {
             DownloaderApp(
                 state = state,
                 onIntent = { intent ->
-                    if (intent == DownloaderIntent.Refresh && !state.daemonConnected) {
-                        scope.launch {
-                            DaemonLauncher.ensureRunning(engine)
-                            store.dispatch(DownloaderIntent.Refresh)
+                    when {
+                        intent == DownloaderIntent.Refresh && !state.daemonConnected -> {
+                            scope.launch {
+                                DaemonLauncher.ensureRunning(engine)
+                                store.dispatch(DownloaderIntent.Refresh)
+                            }
                         }
-                    } else {
-                        store.dispatch(intent)
+                        intent == DownloaderIntent.StartAppUpdate -> {
+                            if (updateJobRef[0]?.isActive != true) {
+                                val prefs = state.updatePrefs
+                                val proxy = if (prefs.useProxy) state.settings.proxyUrl else null
+                                updateJobRef[0] = scope.launch {
+                                    AppSelfUpdater.downloadAndInstall(
+                                        includePrerelease = prefs.appPrerelease,
+                                        proxyUrl = proxy,
+                                        onProgress = { progress ->
+                                            store.dispatch(DownloaderIntent.AppUpdateProgressUpdated(progress))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        intent == DownloaderIntent.CancelAppUpdate -> {
+                            AppSelfUpdater.cancel()
+                            updateJobRef[0]?.cancel()
+                            updateJobRef[0] = null
+                            store.dispatch(intent)
+                        }
+                        intent == DownloaderIntent.RestartApp -> {
+                            if (AppSelfUpdater.launchPendingRestart()) {
+                                exitApplication()
+                            } else {
+                                store.dispatch(
+                                    DownloaderIntent.AppUpdateProgressUpdated(
+                                        AppUpdateProgress(
+                                            isActive = false,
+                                            phase = "failed",
+                                            error = "Could not restart automatically — please reopen Fetchly.",
+                                            message = "Could not restart automatically — please reopen Fetchly.",
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                        else -> store.dispatch(intent)
                     }
                 },
                 systemLanguageCode = sysLang,

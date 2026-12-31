@@ -35,16 +35,16 @@ class MainActivity : ComponentActivity() {
             prevHandler?.uncaughtException(thread, throwable)
         }
         val savedEndpoint = prefs.getString("daemon_endpoint", "10.0.2.2:47890") ?: "10.0.2.2:47890"
-        val (host, port) = parseEndpoint(savedEndpoint)
         setContent {
             val scope = rememberCoroutineScope()
-            val engine = remember(host, port) { TcpDaemonEngine(defaultHost = host, defaultPort = port) }
+            // Standalone on-device engine (embedded Python + yt-dlp + FFmpeg — no PC required).
+            val engine = remember { LocalAndroidEngine(applicationContext) }
             val store = remember {
                 DownloaderStore(
                     engine = engine,
                     scope = scope,
                     initialState = DownloaderState(
-                        settings = dev.ytdl.shared.model.AppSettings(daemonEndpoint = "$host:$port"),
+                        settings = dev.ytdl.shared.model.AppSettings(daemonEndpoint = savedEndpoint),
                         pendingCrashBanner = prevCrash,
                     ),
                 )

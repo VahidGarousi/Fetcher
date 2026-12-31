@@ -747,73 +747,128 @@ private fun MainWorkspace(
                 }
             }
 
-            // Calm in-app update banner when app or yt-dlp engine has a newer release
-            if (!state.updateBannerDismissed && state.updateStatus.hasAnyUpdate) {
+            // Calm in-app update banner when app or yt-dlp engine has a newer release (or self-update active)
+            val appProg = state.appUpdateProgress
+            if ((!state.updateBannerDismissed && state.updateStatus.hasAnyUpdate) || appProg.isActive || appProg.restartRequired) {
                 val up = state.updateStatus
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(cardShape)
                         .background(palette.accentSoft)
                         .border(1.dp, palette.accent.copy(alpha = 0.45f), cardShape)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val headline = buildList {
-                            if (up.appUpdateAvailable && up.appLatest != null) {
-                                add("${strings.appUpdateTitle} v${up.appLatest}")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val headline = when {
+                                appProg.isActive || appProg.restartRequired ->
+                                    appProg.message.ifBlank { "${strings.appUpdateTitle}…" }
+                                else -> buildList {
+                                    if (up.appUpdateAvailable && up.appLatest != null) {
+                                        add("${strings.appUpdateTitle} v${up.appLatest}")
+                                    }
+                                    if (up.engineUpdateAvailable && up.engineLatest != null) {
+                                        add("${strings.engineUpdateTitle} ${up.engineLatest}")
+                                    }
+                                }.joinToString(" · ")
                             }
-                            if (up.engineUpdateAvailable && up.engineLatest != null) {
-                                add("${strings.engineUpdateTitle} ${up.engineLatest}")
-                            }
-                        }.joinToString(" · ")
-                        Text(
-                            headline,
-                            color = palette.foreground,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            strings.apiChangedTitle,
-                            color = palette.muted,
-                            fontSize = 11.5.sp,
-                        )
-                    }
-                    if (up.engineUpdateAvailable) {
-                        Button(
-                            onClick = { onIntent(DownloaderIntent.UpdateEngine) },
-                            enabled = !state.isUpdatingEngine,
-                            shape = RoundedCornerShape(9.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accent,
-                                contentColor = palette.onAccent,
-                            ),
-                        ) {
                             Text(
-                                if (state.isUpdatingEngine) strings.updatingEngineLabel else strings.updateEngineButton,
-                                fontSize = 12.sp,
+                                headline,
+                                color = palette.foreground,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                            val subline = if (appProg.isActive && appProg.totalBytes != null && appProg.totalBytes > 0L) {
+                                val done = formatBytes(appProg.downloadedBytes) ?: "0 B"
+                                val tot = formatBytes(appProg.totalBytes) ?: "?"
+                                val speedText = if (appProg.speedBps > 0) " · ${formatBytes(appProg.speedBps.toLong()) ?: "0 B"}/s" else ""
+                                localizeDigits("$done / $tot$speedText", useFa)
+                            } else if (appProg.restartRequired) {
+                                "Verified SHA-256 · safe atomic update ready."
+                            } else {
+                                strings.apiChangedTitle
+                            }
+                            Text(
+                                subline,
+                                color = palette.muted,
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        if (up.engineUpdateAvailable && !appProg.isActive && !appProg.restartRequired) {
+                            Button(
+                                onClick = { onIntent(DownloaderIntent.UpdateEngine) },
+                                enabled = !state.isUpdatingEngine,
+                                shape = RoundedCornerShape(9.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
+                                ),
+                            ) {
+                                Text(
+                                    if (state.isUpdatingEngine) strings.updatingEngineLabel else strings.updateEngineButton,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        when {
+                            appProg.restartRequired -> Button(
+                                onClick = { onIntent(DownloaderIntent.RestartApp) },
+                                shape = RoundedCornerShape(9.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
+                                ),
+                            ) {
+                                Text(strings.restartNowButton, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            appProg.isActive -> OutlinedButton(
+                                onClick = { onIntent(DownloaderIntent.CancelAppUpdate) },
+                                shape = RoundedCornerShape(9.dp),
+                            ) {
+                                Text(strings.cancelUpdateButton, color = palette.foreground, fontSize = 12.sp)
+                            }
+                            up.appUpdateAvailable -> OutlinedButton(
+                                onClick = { onIntent(DownloaderIntent.StartAppUpdate) },
+                                shape = RoundedCornerShape(9.dp),
+                            ) {
+                                Text(strings.downloadUpdateButton, color = palette.foreground, fontSize = 12.sp)
+                            }
+                        }
+                        if (!appProg.isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onIntent(DownloaderIntent.DismissUpdateBanner) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("✕", color = palette.muted, fontSize = 12.sp)
+                            }
                         }
                     }
-                    if (up.appUpdateAvailable) {
-                        OutlinedButton(
-                            onClick = { PlatformActions.openUrl(up.appDownloadUrl) },
-                            shape = RoundedCornerShape(9.dp),
-                        ) {
-                            Text(strings.downloadUpdateButton, color = palette.foreground, fontSize = 12.sp)
+                    if (appProg.isActive) {
+                        val frac = appProg.fraction
+                        if (frac != null && appProg.phase == "downloading") {
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                color = palette.accent,
+                                trackColor = palette.track,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                color = palette.accent,
+                                trackColor = palette.track,
+                            )
                         }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .clickable { onIntent(DownloaderIntent.DismissUpdateBanner) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("✕", color = palette.muted, fontSize = 12.sp)
                     }
                 }
             }
@@ -2707,9 +2762,21 @@ private fun SettingsDialog(
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
-                        if (up.appUpdateAvailable) {
-                            OutlinedButton(
-                                onClick = { PlatformActions.openUrl(up.appDownloadUrl) },
+                        when {
+                            state.appUpdateProgress.restartRequired -> Button(
+                                onClick = { onIntent(DownloaderIntent.RestartApp) },
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(strings.restartNowButton, fontSize = 11.sp)
+                            }
+                            state.appUpdateProgress.isActive -> OutlinedButton(
+                                onClick = { onIntent(DownloaderIntent.CancelAppUpdate) },
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(strings.cancelUpdateButton, color = palette.foreground, fontSize = 11.sp)
+                            }
+                            up.appUpdateAvailable -> OutlinedButton(
+                                onClick = { onIntent(DownloaderIntent.StartAppUpdate) },
                                 shape = RoundedCornerShape(8.dp),
                             ) {
                                 Text(strings.downloadUpdateButton, color = palette.accent, fontSize = 11.sp)
@@ -2903,7 +2970,21 @@ private fun UpdatesDialog(
                         .padding(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Fetchly App Card
+                    // Fetchly App Card (in-app resumable download + SHA-256 + atomic swap)
+                    val appProg = state.appUpdateProgress
+                    val appCardStatus = when {
+                        appProg.isActive && appProg.totalBytes != null && appProg.totalBytes > 0L && appProg.phase == "downloading" -> {
+                            val done = formatBytes(appProg.downloadedBytes) ?: "0 B"
+                            val tot = formatBytes(appProg.totalBytes) ?: "?"
+                            val speedText = if (appProg.speedBps > 0) " · ${formatBytes(appProg.speedBps.toLong()) ?: "0 B"}/s" else ""
+                            localizeDigits("${appProg.message} ($done / $tot$speedText)", useFa)
+                        }
+                        appProg.phase != "idle" && appProg.message.isNotBlank() -> appProg.message
+                        status.appStatusText.isNotBlank() -> status.appStatusText
+                        status.appUpdateAvailable && status.appLatest != null ->
+                            "Fetchly v${status.appLatest} is ready to download and install in-app."
+                        else -> "Checks VahidGarousi/Fetcher GitHub Releases."
+                    }
                     FetchlyUpdateCard(
                         glyph = "↓",
                         glyphBg = palette.accentSoft,
@@ -2912,35 +2993,51 @@ private fun UpdatesDialog(
                         versionPill = localizeDigits("v${status.appVersion}", useFa),
                         badgeText = when {
                             !prefs.checkApp -> strings.skippedLabel
+                            appProg.restartRequired -> strings.restartNowButton
+                            appProg.isActive -> appProg.phase.replaceFirstChar { it.uppercase() }
+                            appProg.phase == "failed" -> "Failed"
                             status.appUpdateAvailable && status.appLatest != null ->
                                 "${strings.updateReadyBadge} · v${status.appLatest}"
                             status.checkedAt != null -> strings.upToDateLabel
                             else -> null
                         },
-                        badgeBg = if (status.appUpdateAvailable) palette.accentSoft else palette.successSoft,
+                        badgeBg = when {
+                            appProg.phase == "failed" -> palette.dangerSoft
+                            appProg.restartRequired -> palette.successSoft
+                            status.appUpdateAvailable || appProg.isActive -> palette.accentSoft
+                            else -> palette.successSoft
+                        },
                         badgeFg = when {
                             !prefs.checkApp -> palette.dim
-                            status.appUpdateAvailable -> palette.accent
+                            appProg.phase == "failed" -> palette.danger
+                            appProg.restartRequired -> palette.success
+                            status.appUpdateAvailable || appProg.isActive -> palette.accent
                             else -> palette.success
                         },
                         enabled = prefs.checkApp,
                         onToggleEnabled = { onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(checkApp = it))) },
-                        statusText = status.appStatusText.ifBlank {
-                            if (status.appUpdateAvailable && status.appLatest != null) {
-                                "Fetchly v${status.appLatest} is ready to download from GitHub."
-                            } else {
-                                "Checks VahidGarousi/Fetcher GitHub Releases."
-                            }
-                        },
-                        isLoading = state.isCheckingUpdates && prefs.checkApp,
+                        statusText = appCardStatus,
+                        isLoading = (state.isCheckingUpdates && prefs.checkApp) || appProg.isActive,
+                        progressFraction = if (appProg.isActive && appProg.phase == "downloading") appProg.fraction else null,
                         showPreRelease = true,
                         preRelease = prefs.appPrerelease,
                         onTogglePreRelease = {
                             onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(appPrerelease = it)))
                         },
-                        metaHint = "GitHub Releases",
-                        actionLabel = if (status.appUpdateAvailable) strings.downloadUpdateButton else null,
-                        onAction = { PlatformActions.openUrl(status.appDownloadUrl) },
+                        metaHint = "In-app · SHA-256 · Rollback safe",
+                        actionLabel = when {
+                            appProg.restartRequired -> strings.restartNowButton
+                            appProg.isActive -> strings.cancelUpdateButton
+                            status.appUpdateAvailable || appProg.phase == "failed" -> strings.downloadUpdateButton
+                            else -> null
+                        },
+                        onAction = {
+                            when {
+                                appProg.restartRequired -> onIntent(DownloaderIntent.RestartApp)
+                                appProg.isActive -> onIntent(DownloaderIntent.CancelAppUpdate)
+                                else -> onIntent(DownloaderIntent.StartAppUpdate)
+                            }
+                        },
                         strings = strings,
                         palette = palette,
                     )
@@ -3130,6 +3227,7 @@ private fun FetchlyUpdateCard(
     onToggleEnabled: (Boolean) -> Unit,
     statusText: String,
     isLoading: Boolean,
+    progressFraction: Float? = null,
     showPreRelease: Boolean,
     preRelease: Boolean,
     onTogglePreRelease: (Boolean) -> Unit,
@@ -3201,11 +3299,20 @@ private fun FetchlyUpdateCard(
         }
 
         if (isLoading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                color = palette.accent,
-                trackColor = palette.track,
-            )
+            if (progressFraction != null) {
+                LinearProgressIndicator(
+                    progress = { progressFraction },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                    color = palette.accent,
+                    trackColor = palette.track,
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                    color = palette.accent,
+                    trackColor = palette.track,
+                )
+            }
         }
 
         // Card footer: subtle pre-release chip + hint + optional Download button

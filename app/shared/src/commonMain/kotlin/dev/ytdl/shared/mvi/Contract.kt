@@ -3,6 +3,7 @@ package dev.ytdl.shared.mvi
 import dev.ytdl.shared.model.AddJobDraft
 import dev.ytdl.shared.model.AppLanguage
 import dev.ytdl.shared.model.AppSettings
+import dev.ytdl.shared.model.AppUpdateProgress
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.MediaComponentInfo
@@ -42,6 +43,7 @@ data class DownloaderState(
     val settings: AppSettings = AppSettings(),
     val updateStatus: UpdateStatus = UpdateStatus(),
     val updatePrefs: UpdatePreferences = UpdatePreferences(),
+    val appUpdateProgress: AppUpdateProgress = AppUpdateProgress(),
     val isCheckingUpdates: Boolean = false,
     val isUpdatingEngine: Boolean = false,
     val isInstallingCodec: Boolean = false,
@@ -151,6 +153,10 @@ sealed interface DownloaderIntent {
     data class UpdatesLoaded(val status: UpdateStatus) : DownloaderIntent
     data object UpdateEngine : DownloaderIntent
     data class EngineUpdateFinished(val receipt: UpdateReceipt) : DownloaderIntent
+    data object StartAppUpdate : DownloaderIntent
+    data object CancelAppUpdate : DownloaderIntent
+    data class AppUpdateProgressUpdated(val progress: AppUpdateProgress) : DownloaderIntent
+    data object RestartApp : DownloaderIntent
     data object DismissUpdateBanner : DownloaderIntent
     data class SetBrowserCookies(val browser: String) : DownloaderIntent
     data class BrowserCookiesSaved(val browser: String) : DownloaderIntent
@@ -459,6 +465,27 @@ object DownloaderReducer {
                 lastReceipt = intent.receipt,
             ),
         )
+        DownloaderIntent.StartAppUpdate -> state
+        DownloaderIntent.CancelAppUpdate -> state.copy(
+            appUpdateProgress = state.appUpdateProgress.copy(
+                isActive = false,
+                phase = "idle",
+                message = "Update cancelled.",
+            )
+        )
+        is DownloaderIntent.AppUpdateProgressUpdated -> state.copy(
+            appUpdateProgress = intent.progress,
+            updateBannerDismissed = if (intent.progress.isActive || intent.progress.restartRequired) false else state.updateBannerDismissed,
+            updateStatus = if (intent.progress.phase == "completed" || intent.progress.restartRequired) {
+                state.updateStatus.copy(
+                    appUpdateAvailable = false,
+                    appStatusText = intent.progress.message,
+                )
+            } else {
+                state.updateStatus
+            },
+        )
+        DownloaderIntent.RestartApp -> state
         DownloaderIntent.DismissUpdateBanner -> state.copy(updateBannerDismissed = true)
         is DownloaderIntent.SetBrowserCookies -> state.copy(
             updateStatus = state.updateStatus.copy(cookiesFromBrowser = intent.browser),

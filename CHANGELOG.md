@@ -5,6 +5,15 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-31
+
+### Added
+- **Crash-safe in-app self-updater (`AppSelfUpdater`):** Replaces the browser redirect on **Download update** with resumable in-app `.part` downloads, live progress bar + MB/speed + **Cancel**, SHA-256 verification against GitHub Release digests, atomic swap with rollback, and startup crash recovery via `app-update-journal.properties` (plus detached PowerShell swap helper on Windows and **Restart now** button).
+- **Standalone Android APK (`LocalAndroidEngine`):** Bundles `youtubedl-android:0.18.1` (`library` + `ffmpeg`, `arm64-v8a` + `armeabi-v7a`) directly inside the APK so Android runs completely standalone with zero PC/daemon required, saves directly to `Downloads/Fetchly/`, scans completed media into Android Gallery, persists jobs, and updates `yt-dlp` on-device.
+
+### Changed
+- Bumped Fetchly desktop, Android (`versionCode = 6`), and updater versions to **`1.2.0`**.
+
 ## [1.1.1] - 2026-12-31
 
 ### Fixed

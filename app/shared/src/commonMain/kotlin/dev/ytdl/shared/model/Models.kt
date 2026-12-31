@@ -496,8 +496,28 @@ data class UpdatePreferences(
     val useProxy: Boolean = false,
 )
 
+data class AppUpdateProgress(
+    val isActive: Boolean = false,
+    val phase: String = "idle",
+    val targetVersion: String? = null,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long? = null,
+    val speedBps: Double = 0.0,
+    val message: String = "",
+    val error: String? = null,
+    val restartRequired: Boolean = false,
+    val downloadedFilePath: String? = null,
+) {
+    val fraction: Float?
+        get() {
+            val total = totalBytes ?: return null
+            if (total <= 0L) return null
+            return (downloadedBytes.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
+        }
+}
+
 data class UpdateStatus(
-    val appVersion: String = "1.1.1",
+    val appVersion: String = "1.2.0",
     val appLatest: String? = null,
     val appUpdateAvailable: Boolean = false,
     val appReleaseUrl: String = "https://github.com/VahidGarousi/Fetcher/releases",
