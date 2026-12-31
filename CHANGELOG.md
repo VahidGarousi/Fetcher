@@ -5,6 +5,19 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-31
+
+### Added
+- **In-app self-updater on Android (`AndroidAppUpdater`):** Checks GitHub Releases (`VahidGarousi/Fetchly`), streams the APK with resumable `.part` downloads, live progress & speed, **Cancel**, byte size + SHA-256 verification, and launches Android's native package installer via `FileProvider` (handles `REQUEST_INSTALL_PACKAGES` permission prompt automatically).
+- **Bundled Vazirmatn font for Persian (`app/shared/src/commonMain/composeResources/font/`):** Automatically used in Persian RTL mode and on Persian toggle labels (`فارسی`) even while English mode is active.
+
+### Fixed
+- **Android edge-to-edge support (`c9cb3e1`):** Enabled `enableEdgeToEdge()` with theme-aware status/navigation bar icon contrast and `WindowInsets.safeDrawing` padding.
+- **Responsive Android `JobCard` layout (`a74a59f`):** Stacked action buttons beneath the title on narrow phone screens.
+- Upgraded all GitHub Actions workflows to Node.js 24 (`#41`).
+- Added `CODE_OF_CONDUCT.md`, `.github/dependabot.yml`, `.github/ISSUE_TEMPLATE/config.yml`, updated `bug_report.yml`, and Kotlin CI job (`81ef512`).
+- Fixed GitHub Pages dynamic release links so downloads never 404 (`4b687a2`).
+
 ## [1.3.1] - 2026-12-31
 
 ### Added

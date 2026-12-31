@@ -11,13 +11,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import dev.ytdl.shared.model.AppUpdateProgress
 import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.mvi.DownloaderStore
 import dev.ytdl.shared.ui.DownloaderApp
 import dev.ytdl.shared.ui.PlatformActions
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -45,6 +48,7 @@ class MainActivity : ComponentActivity() {
         val savedEndpoint = prefs.getString("daemon_endpoint", "10.0.2.2:47890") ?: "10.0.2.2:47890"
         setContent {
             val scope = rememberCoroutineScope()
+            val updateJobRef = remember { arrayOfNulls<Job>(1) }
             // Standalone on-device engine (embedded Python + yt-dlp + FFmpeg — no PC required).
             val engine = remember { LocalAndroidEngine(applicationContext) }
             val store = remember {
@@ -86,7 +90,47 @@ class MainActivity : ComponentActivity() {
 
             DownloaderApp(
                 state = state,
-                onIntent = store::dispatch,
+                onIntent = { intent ->
+                    when (intent) {
+                        DownloaderIntent.StartAppUpdate -> {
+                            if (updateJobRef[0]?.isActive != true) {
+                                val prefs = state.updatePrefs
+                                val proxy = if (prefs.useProxy) state.settings.proxyUrl else null
+                                updateJobRef[0] = scope.launch {
+                                    AndroidAppUpdater.downloadAndPrepareInstall(
+                                        context = applicationContext,
+                                        includePrerelease = prefs.appPrerelease,
+                                        proxyUrl = proxy,
+                                        onProgress = { progress ->
+                                            store.dispatch(DownloaderIntent.AppUpdateProgressUpdated(progress))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        DownloaderIntent.CancelAppUpdate -> {
+                            AndroidAppUpdater.cancel()
+                            updateJobRef[0]?.cancel()
+                            updateJobRef[0] = null
+                            store.dispatch(intent)
+                        }
+                        DownloaderIntent.RestartApp -> {
+                            if (!AndroidAppUpdater.launchPendingInstall(this@MainActivity)) {
+                                store.dispatch(
+                                    DownloaderIntent.AppUpdateProgressUpdated(
+                                        AppUpdateProgress(
+                                            isActive = false,
+                                            phase = "failed",
+                                            error = "Could not open Android installer.",
+                                            message = "Could not open Android installer.",
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                        else -> store.dispatch(intent)
+                    }
+                },
                 systemLanguageCode = Locale.getDefault().language,
             )
         }

@@ -1,20 +1,15 @@
-# Fetchly v1.3.1
+# Fetchly v1.3.2
 
-Polishes **Instagram / `gallery-dl` install UX**, **Updates dialog clarity**, **larger theme-matched text fields**, and a completely redesigned **[Download & Guide Page](https://vahidgarousi.github.io/Fetchly/)**.
+Adds **in-app APK self-updates on Android**, **Android edge-to-edge**, **bundled Vazirmatn Persian font**, **responsive mobile cards**, and **Node.js 24 GitHub Actions**.
 
 ## Downloads
 
-| Platform | File | Install |
-| --- | --- | --- |
-| **Windows** | `Fetchly-1.3.1.exe` / `Fetchly-1.3.1.msi` / `Fetchly-windows-x86_64.zip` | Run installer (requires Python 3.11+, `uv`, `ffmpeg`, and `uv tool install git+https://github.com/VahidGarousi/Fetchly.git`) |
-| **Android (standalone)** | `androidApp-debug.apk` | Enable unknown apps and install APK — runs on-device with no PC required! |
-| **Ubuntu / Pop!_OS / Debian** | `fetchly_1.3.1_amd64.deb` | `sudo dpkg -i fetchly_*.deb` |
-| **Omarchy / Arch / Other Linux** | `Fetchly-linux-x86_64.tar.gz` | `tar -xzf Fetchly-linux-x86_64.tar.gz && ./Fetchly/bin/Fetchly` |
-| **macOS** | `Fetchly-1.3.1.dmg` | Open `.dmg` and drag **Fetchly** to **Applications** |
+Pick your build from **Assets** below (or visit the [Download & Guide Page](https://vahidgarousi.github.io/Fetchly/)).
 
-## What changed in v1.3.1
+## Highlights in v1.3.2
 
-- **`gallery-dl` installer fix & live progress:** Added `gallery-dl` to the confirmed installer allowlist, plus live spinner, `Installing…` status, progress bar, and inline error/receipt display on codec cards.
-- **Cleaner Updates & Engine footer:** Hides **`↓ Update now`** when everything is already up to date (and shows **`Restart now`** when a self-update awaits restart).
-- **Better text inputs:** Larger clickable areas, readable text sizes, and proper Dark/Light contrast across URL bar, Search bar, Settings inputs, and Bug Report notes.
-- **New GitHub Pages site:** Direct downloads, feature overview, step-by-step **How to Use**, and collapsible **FAQ**.
+- **Android In-App Self-Updater:** Same smooth experience as Desktop — checks GitHub Releases, downloads `.apk` with live progress & speed, verifies SHA-256, and hands it to Android's package installer via `FileProvider`.
+- **Android Edge-to-Edge:** Theme-matched transparent status/navigation bars and `safeDrawing` insets so nothing overlaps notches or gesture bars.
+- **Vazirmatn for Persian:** Bundled `Regular`, `Medium`, and `Bold` weights used across Persian RTL and on the `فارسی` language toggle.
+- **Responsive Mobile Cards:** `Play` / `Folder` / `Pause` actions stack neatly under titles on narrow phone screens.
+- **Screenshots, FAQ & Open-Source Polish:** Verified Desktop (5) + Android (3) gallery in `README.md` and GitHub Pages, `CODE_OF_CONDUCT.md`, Dependabot, Discussions, and Kotlin CI.

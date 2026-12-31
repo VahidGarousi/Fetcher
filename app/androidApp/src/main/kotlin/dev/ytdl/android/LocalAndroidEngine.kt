@@ -482,7 +482,7 @@ class LocalAndroidEngine(
         val ver = if (ensureReady()) runCatching { YoutubeDL.getInstance().version(context) }.getOrNull() else null
         val pkgVer = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.3.1"
+        }.getOrNull() ?: "1.3.2"
         UpdateStatus(
             appVersion = pkgVer,
             engineVersion = ver,
@@ -492,18 +492,72 @@ class LocalAndroidEngine(
         )
     }
 
-    override suspend fun checkUpdates(): UpdateStatus = getEngineInfo()
+    override suspend fun checkUpdates(): UpdateStatus = withContext(Dispatchers.IO) {
+        val base = getEngineInfo()
+        val rel = runCatching {
+            AndroidAppUpdater.checkLatestRelease(proxyUrl = settings.proxyUrl.takeIf { it.isNotBlank() })
+        }.getOrNull()
+        val nowIso = java.time.Instant.now().toString()
+        if (rel != null) {
+            val available = AndroidAppUpdater.isNewerVersion(rel.latestVersion, base.appVersion)
+            base.copy(
+                appLatest = rel.latestVersion,
+                appUpdateAvailable = available,
+                appReleaseUrl = rel.releaseUrl,
+                appDownloadUrl = rel.downloadUrl ?: rel.releaseUrl,
+                appReleaseNotes = rel.releaseNotes,
+                appStatusText = if (available && rel.latestVersion != null) {
+                    "New version v${rel.latestVersion} available — tap Download update."
+                } else {
+                    "Fetchly v${base.appVersion} already up to date."
+                },
+                checkedAt = nowIso,
+            )
+        } else {
+            base.copy(checkedAt = nowIso)
+        }
+    }
 
     override suspend fun runUpdates(prefs: UpdatePreferences, install: Boolean, proxyUrl: String): UpdateStatus =
         withContext(Dispatchers.IO) {
+            val checked = if (prefs.checkApp) {
+                val base = getEngineInfo()
+                val rel = runCatching {
+                    AndroidAppUpdater.checkLatestRelease(
+                        includePrerelease = prefs.appPrerelease,
+                        proxyUrl = if (prefs.useProxy) proxyUrl else null,
+                    )
+                }.getOrNull()
+                val nowIso = java.time.Instant.now().toString()
+                if (rel != null) {
+                    val available = AndroidAppUpdater.isNewerVersion(rel.latestVersion, base.appVersion)
+                    base.copy(
+                        appLatest = rel.latestVersion,
+                        appUpdateAvailable = available,
+                        appReleaseUrl = rel.releaseUrl,
+                        appDownloadUrl = rel.downloadUrl ?: rel.releaseUrl,
+                        appReleaseNotes = rel.releaseNotes,
+                        appStatusText = if (available && rel.latestVersion != null) {
+                            "New version v${rel.latestVersion} available — tap Download update."
+                        } else {
+                            "Fetchly v${base.appVersion} already up to date."
+                        },
+                        checkedAt = nowIso,
+                    )
+                } else {
+                    base.copy(checkedAt = nowIso)
+                }
+            } else {
+                getEngineInfo()
+            }
             if (install && prefs.checkEngine) {
                 val receipt = updateEngine()
-                return@withContext getEngineInfo().copy(
+                return@withContext checked.copy(
                     lastReceipt = receipt,
                     engineStatusText = receipt.message,
                 )
             }
-            getEngineInfo()
+            checked
         }
 
     override suspend fun updateEngine(): UpdateReceipt = withContext(Dispatchers.IO) {
