@@ -3,15 +3,21 @@ package dev.ytdl.shared.engine
 import dev.ytdl.shared.model.AddJobDraft
 import dev.ytdl.shared.model.AppSettings
 import dev.ytdl.shared.model.AudioFormatOption
+import dev.ytdl.shared.model.DaemonRpcException
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
+import dev.ytdl.shared.model.MediaComponentInfo
+import dev.ytdl.shared.model.MediaEnvStatus
 import dev.ytdl.shared.model.OutputMode
 import dev.ytdl.shared.model.PlaylistDetails
 import dev.ytdl.shared.model.PlaylistItemDraft
 import dev.ytdl.shared.model.RankingProfile
 import dev.ytdl.shared.model.ResolvedMedia
 import dev.ytdl.shared.model.SubtitleOption
+import dev.ytdl.shared.model.UpdatePreferences
+import dev.ytdl.shared.model.UpdateReceipt
+import dev.ytdl.shared.model.UpdateStatus
 import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
 import kotlinx.coroutines.Dispatchers
@@ -81,9 +87,58 @@ class UnixSocketEngine(
     @Suppress("UNCHECKED_CAST")
     private fun requireOkResult(resp: Map<String, Any?>): Any? {
         if (resp["ok"] != true) {
-            error((resp["error"] as? String) ?: "Daemon error")
+            throw DaemonRpcException(
+                message = (resp["error"] as? String) ?: "Daemon error",
+                errorKind = resp["error_kind"] as? String,
+                errorHint = resp["error_hint"] as? String,
+                suggestEngineUpdate = (resp["suggest_engine_update"] as? Boolean) ?: false,
+                suggestCookies = (resp["suggest_cookies"] as? Boolean) ?: false,
+            )
         }
         return resp["result"]
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parseReceipt(raw: Any?): UpdateReceipt? {
+        val m = raw as? Map<String, Any?> ?: return null
+        return UpdateReceipt(
+            operationId = m["operation_id"]?.toString().orEmpty(),
+            target = m["target"]?.toString().orEmpty(),
+            status = m["status"]?.toString().orEmpty(),
+            previousVersion = m["previous_version"] as? String,
+            newVersion = m["new_version"] as? String,
+            sha256 = m["sha256"] as? String,
+            message = m["message"]?.toString().orEmpty(),
+            completedAt = m["completed_at"]?.toString().orEmpty(),
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parseUpdateStatus(map: Map<String, Any?>): UpdateStatus {
+        val packs = (map["installed_packs"] as? List<Any?>).orEmpty()
+        return UpdateStatus(
+            appVersion = (map["app_version"] as? String) ?: "0.4.0",
+            appLatest = map["app_latest"] as? String,
+            appUpdateAvailable = (map["app_update_available"] as? Boolean) ?: false,
+            appReleaseUrl = (map["app_release_url"] as? String) ?: "https://github.com/VahidGarousi/downloader/releases",
+            appDownloadUrl = (map["app_download_url"] as? String) ?: "https://github.com/VahidGarousi/downloader/releases",
+            appReleaseNotes = (map["app_release_notes"] as? String).orEmpty(),
+            appStatusText = (map["app_status_text"] as? String).orEmpty(),
+            engineVersion = map["engine_version"] as? String,
+            engineLatest = map["engine_latest"] as? String,
+            engineUpdateAvailable = (map["engine_update_available"] as? Boolean) ?: false,
+            engineReleaseUrl = (map["engine_release_url"] as? String) ?: "https://github.com/yt-dlp/yt-dlp/releases",
+            engineDownloadUrl = (map["engine_download_url"] as? String) ?: "https://github.com/yt-dlp/yt-dlp/releases",
+            engineStatusText = (map["engine_status_text"] as? String).orEmpty(),
+            packsStatusText = (map["packs_status_text"] as? String).orEmpty(),
+            cookiesFromBrowser = (map["cookies_from_browser"] as? String).orEmpty(),
+            keyringBackend = (map["keyring_backend"] as? String) ?: "unavailable",
+            packVerification = (map["pack_verification"] as? String) ?: "ed25519+sha256",
+            installedPacksCount = packs.size,
+            lastReceipt = parseReceipt(map["last_receipt"]),
+            checkedAt = map["checked_at"] as? String,
+            checkError = map["check_error"] as? String,
+        )
     }
 
     private fun parseJob(map: Map<String, Any?>): DownloadJob {
@@ -256,6 +311,58 @@ class UnixSocketEngine(
         val speedBps = settings.speedLimitKbps * 1024L
         val params = """{"settings":{"language":${escapeJson(settings.language.code)},"ranking_profile":${escapeJson(settings.rankingProfile.wireName)},"speed_limit_bps":$speedBps,"proxy_url":${escapeJson(settings.proxyUrl)},"post_action":${escapeJson(settings.postAction.wireName)}}}"""
         rpc("update_settings", params)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun getEngineInfo(): UpdateStatus =
+        parseUpdateStatus(requireOkResult(rpc("get_engine_info")) as Map<String, Any?>)
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun checkUpdates(): UpdateStatus =
+        parseUpdateStatus(requireOkResult(rpc("check_updates")) as Map<String, Any?>)
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun runUpdates(prefs: UpdatePreferences, install: Boolean, proxyUrl: String): UpdateStatus {
+        val params = """{"check_app":${prefs.checkApp},"app_prerelease":${prefs.appPrerelease},"check_engine":${prefs.checkEngine},"engine_prerelease":${prefs.enginePrerelease},"check_packs":${prefs.checkPacks},"use_proxy":${prefs.useProxy},"proxy_url":${escapeJson(proxyUrl)},"install":$install}"""
+        return parseUpdateStatus(requireOkResult(rpc("run_updates", params)) as Map<String, Any?>)
+    }
+
+    override suspend fun updateEngine(): UpdateReceipt =
+        parseReceipt(requireOkResult(rpc("update_engine")))
+            ?: UpdateReceipt(status = "failed", message = "Empty receipt from daemon")
+
+    override suspend fun setBrowserCookies(browser: String) {
+        requireOkResult(rpc("set_browser_cookies", """{"browser":${escapeJson(browser)}}"""))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun checkMediaEnv(): MediaEnvStatus {
+        val map = requireOkResult(rpc("check_media_env")) as Map<String, Any?>
+        val comps = (map["components"] as? List<Any?>).orEmpty().mapNotNull { raw ->
+            val m = raw as? Map<String, Any?> ?: return@mapNotNull null
+            MediaComponentInfo(
+                id = m["id"]?.toString().orEmpty(),
+                label = m["label"]?.toString().orEmpty(),
+                installed = (m["installed"] as? Boolean) ?: false,
+                reason = m["reason"]?.toString().orEmpty(),
+                packageName = m["package_name"]?.toString().orEmpty(),
+                installCommand = m["install_command"]?.toString().orEmpty(),
+                canInstall = (m["can_install"] as? Boolean) ?: false,
+            )
+        }
+        return MediaEnvStatus(
+            packageManager = (map["package_manager"] as? String) ?: "unknown",
+            defaultPlayer = (map["default_player"] as? String).orEmpty(),
+            av1Supported = (map["av1_supported"] as? Boolean) ?: true,
+            mpvInstalled = (map["mpv_installed"] as? Boolean) ?: false,
+            ffmpegInstalled = (map["ffmpeg_installed"] as? Boolean) ?: true,
+            components = comps,
+        )
+    }
+
+    override suspend fun installMediaComponent(id: String, confirmed: Boolean): UpdateReceipt {
+        val raw = requireOkResult(rpc("install_media_component", """{"id":${escapeJson(id)},"confirmed":$confirmed}"""))
+        return parseReceipt(raw) ?: UpdateReceipt(status = "failed", message = "Empty receipt from daemon")
     }
 
     companion object {

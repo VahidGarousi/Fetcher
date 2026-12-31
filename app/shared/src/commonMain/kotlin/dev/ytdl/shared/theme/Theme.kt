@@ -10,7 +10,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import dev.ytdl.shared.model.ThemeMode
-import dev.ytdl.shared.model.ThemePreset
 
 data class DownloaderPalette(
     val isLight: Boolean = false,
@@ -69,71 +68,6 @@ fun fetchlyPalette(mode: ThemeMode): DownloaderPalette = if (mode == ThemeMode.L
     )
 } else {
     DownloaderPalette()
-}
-
-/** Warm paper & terracotta palette imported 1:1 from DocBox v1.0 tokens.json. */
-fun docBoxPalette(mode: ThemeMode): DownloaderPalette = if (mode == ThemeMode.LIGHT) {
-    DownloaderPalette(
-        isLight = true,
-        background = Color(0xFFF5EAD8),
-        surface = Color(0xFFFBF6EE),
-        surfaceElevated = Color(0xFFEBDDC5),
-        foreground = Color(0xFF201E1D),
-        muted = Color(0xFF5E564A),
-        dim = Color(0xFF6A6155),
-        accent = Color(0xFF8C491A),
-        accentSoft = Color(0xFFFFDCC4),
-        onAccent = Color(0xFFFFF8F1),
-        border = Color(0xFFD4C6AE),
-        success = Color(0xFF56633F),
-        successSoft = Color(0xFFDBE7C4),
-        warning = Color(0xFF7A570B),
-        warningSoft = Color(0xFFF6E2B0),
-        danger = Color(0xFFA33627),
-        dangerSoft = Color(0xFFFFDAD3),
-        playlist = Color(0xFF4A5D84),
-        playlistSoft = Color(0xFFDBE3F5),
-        track = Color(0xFFDAC8A9),
-        cornerRadiusDp = 18,
-        dialogRadiusDp = 26,
-        progressHeightDp = 8,
-    )
-} else {
-    DownloaderPalette(
-        isLight = false,
-        background = Color(0xFF191714),
-        surface = Color(0xFF28241F),
-        surfaceElevated = Color(0xFF312C27),
-        foreground = Color(0xFFF2EADF),
-        muted = Color(0xFFC2B8A8),
-        dim = Color(0xFF9E9485),
-        accent = Color(0xFFF6A06B),
-        accentSoft = Color(0xFF5C2F12),
-        onAccent = Color(0xFF3B1F0C),
-        border = Color(0xFF433C35),
-        success = Color(0xFFB4C597),
-        successSoft = Color(0xFF3A4529),
-        warning = Color(0xFFE8BB5A),
-        warningSoft = Color(0xFF4A3810),
-        danger = Color(0xFFFF8F7A),
-        dangerSoft = Color(0xFF5C1F15),
-        playlist = Color(0xFFA9B8D8),
-        playlistSoft = Color(0xFF2F3A52),
-        track = Color(0xFF3B352F),
-        cornerRadiusDp = 18,
-        dialogRadiusDp = 26,
-        progressHeightDp = 8,
-    )
-}
-
-fun resolvePalette(
-    preset: ThemePreset,
-    mode: ThemeMode,
-    omarchyPalette: DownloaderPalette? = null,
-): DownloaderPalette = when (preset) {
-    ThemePreset.FETCHLY -> fetchlyPalette(mode)
-    ThemePreset.DOCBOX -> docBoxPalette(mode)
-    ThemePreset.OMARCHY -> omarchyPalette ?: fetchlyPalette(mode)
 }
 
 private val AppTypography = Typography(

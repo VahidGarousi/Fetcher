@@ -221,7 +221,7 @@ class YtDlpBackend:
         self,
         *,
         player_client: str = "default",
-        executable: str = "yt-dlp",
+        executable: str | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         cookies_from_browser: str | None = None,
         cookies_file: Path | str | None = None,
@@ -232,8 +232,10 @@ class YtDlpBackend:
                 f"Unsupported player client {player_client!r}; "
                 f"expected one of {', '.join(VALID_PLAYER_CLIENTS)}."
             )
+        from ytdl.updater import resolve_ytdlp_executable
+
         self.player_client = player_client
-        self.executable = executable
+        self.executable = executable or resolve_ytdlp_executable()
         self.timeout = timeout
         self.cookies_from_browser = (
             cookies_from_browser.strip() if cookies_from_browser else None

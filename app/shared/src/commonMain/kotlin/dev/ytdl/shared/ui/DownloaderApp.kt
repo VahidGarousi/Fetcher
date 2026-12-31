@@ -52,16 +52,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.ytdl.shared.i18n.AppStrings
 import dev.ytdl.shared.i18n.localizeDigits
 import dev.ytdl.shared.i18n.stringsFor
 import dev.ytdl.shared.model.AppLanguage
+import dev.ytdl.shared.model.AudioFormatOption
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
@@ -69,16 +73,18 @@ import dev.ytdl.shared.model.OutputMode
 import dev.ytdl.shared.model.PlaylistItemDraft
 import dev.ytdl.shared.model.PostAction
 import dev.ytdl.shared.model.QueueView
+import dev.ytdl.shared.model.RankingProfile
 import dev.ytdl.shared.model.SimpleQualityPreset
 import dev.ytdl.shared.model.ThemeMode
-import dev.ytdl.shared.model.ThemePreset
 import dev.ytdl.shared.model.VideoFilter
+import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
+import dev.ytdl.shared.model.formatBytes
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.theme.DownloaderPalette
 import dev.ytdl.shared.theme.DownloaderTheme
-import dev.ytdl.shared.theme.resolvePalette
+import dev.ytdl.shared.theme.fetchlyPalette
 
 @Composable
 fun DownloaderApp(
@@ -87,11 +93,7 @@ fun DownloaderApp(
     palette: DownloaderPalette? = null,
     systemLanguageCode: String = "en",
 ) {
-    val activePalette = resolvePalette(
-        preset = state.settings.themePreset,
-        mode = state.settings.themeMode,
-        omarchyPalette = palette,
-    )
+    val activePalette = fetchlyPalette(state.settings.themeMode)
     val strings = stringsFor(state.settings.language, systemLanguageCode)
     val direction = if (strings.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
@@ -169,6 +171,66 @@ fun DownloaderApp(
                     strings = strings,
                     palette = activePalette,
                     onIntent = onIntent,
+                )
+            }
+            if (state.updatesDialogOpen) {
+                UpdatesDialog(
+                    state = state,
+                    strings = strings,
+                    palette = activePalette,
+                    onIntent = onIntent,
+                )
+            }
+            state.pendingCodecInstall?.let { comp ->
+                AlertDialog(
+                    onDismissRequest = { onIntent(DownloaderIntent.RequestCodecInstall(null)) },
+                    containerColor = activePalette.surface,
+                    shape = RoundedCornerShape(activePalette.dialogRadiusDp.dp),
+                    title = {
+                        Text(
+                            "${strings.confirmInstallTitle} (${comp.label})",
+                            color = activePalette.foreground,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(comp.reason, color = activePalette.foreground, fontSize = 13.sp)
+                            Text(strings.confirmInstallHint, color = activePalette.muted, fontSize = 12.sp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(activePalette.background)
+                                    .border(1.dp, activePalette.border, RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                            ) {
+                                Text(
+                                    comp.installCommand,
+                                    color = activePalette.accent,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { onIntent(DownloaderIntent.RequestCodecInstall(null)) }) {
+                            Text(strings.cancel, color = activePalette.muted)
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.ConfirmCodecInstall(comp)) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = activePalette.accent,
+                                contentColor = activePalette.onAccent,
+                            ),
+                        ) {
+                            Text(strings.confirmInstallAction, fontWeight = FontWeight.SemiBold)
+                        }
+                    },
                 )
             }
         }
@@ -303,7 +365,7 @@ private fun Sidebar(
             )
         }
 
-        // Downloads folder + Settings buttons
+        // Downloads folder + Updates + Settings buttons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -320,6 +382,34 @@ private fun Sidebar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .clickable {
+                    onIntent(DownloaderIntent.OpenUpdatesDialog(true))
+                }
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("↻", color = palette.muted, fontSize = 14.sp)
+            Text(
+                strings.updatesNavLabel,
+                color = palette.muted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.updateStatus.hasAnyUpdate) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
                 .clickable { onIntent(DownloaderIntent.OpenSettings(true)) }
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -328,14 +418,6 @@ private fun Sidebar(
             Text("⚙", color = palette.muted, fontSize = 14.sp)
             Text(strings.settings, color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
-
-        // Theme Style: Fetchly | DocBox | Omarchy
-        SegmentedRow(
-            options = ThemePreset.entries.map { it to (strings.themeNames[it] ?: it.name) },
-            selected = state.settings.themePreset,
-            palette = palette,
-            onSelect = { onIntent(DownloaderIntent.SetThemePreset(it)) },
-        )
 
         // Mode: Dark | Light
         SegmentedRow(
@@ -618,6 +700,77 @@ private fun MainWorkspace(
                 }
             }
 
+            // Calm in-app update banner when app or yt-dlp engine has a newer release
+            if (!state.updateBannerDismissed && state.updateStatus.hasAnyUpdate) {
+                val up = state.updateStatus
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(palette.accentSoft)
+                        .border(1.dp, palette.accent.copy(alpha = 0.45f), cardShape)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val headline = buildList {
+                            if (up.appUpdateAvailable && up.appLatest != null) {
+                                add("${strings.appUpdateTitle} v${up.appLatest}")
+                            }
+                            if (up.engineUpdateAvailable && up.engineLatest != null) {
+                                add("${strings.engineUpdateTitle} ${up.engineLatest}")
+                            }
+                        }.joinToString(" · ")
+                        Text(
+                            headline,
+                            color = palette.foreground,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            strings.apiChangedTitle,
+                            color = palette.muted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    if (up.engineUpdateAvailable) {
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.UpdateEngine) },
+                            enabled = !state.isUpdatingEngine,
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent,
+                            ),
+                        ) {
+                            Text(
+                                if (state.isUpdatingEngine) strings.updatingEngineLabel else strings.updateEngineButton,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (up.appUpdateAvailable) {
+                        OutlinedButton(
+                            onClick = { PlatformActions.openUrl(up.appDownloadUrl) },
+                            shape = RoundedCornerShape(9.dp),
+                        ) {
+                            Text(strings.downloadUpdateButton, color = palette.foreground, fontSize = 12.sp)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable { onIntent(DownloaderIntent.DismissUpdateBanner) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", color = palette.muted, fontSize = 12.sp)
+                    }
+                }
+            }
+
             // Simple list header + inline chips + Pause/Resume all
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -762,8 +915,11 @@ private fun SimpleJobCard(
         else -> palette.accent
     }
     val pct = (job.progress * 100).toInt()
-    val mediaPath = job.primaryMediaPath
-    val canOpen = job.status == JobStatus.COMPLETED && !mediaPath.isNullOrBlank()
+    val openablePath = if (job.status == JobStatus.COMPLETED) {
+        job.primaryMediaPath?.takeIf { it.isNotBlank() }
+    } else {
+        null
+    }
     val statusParts = buildList {
         add(
             job.error?.takeIf { job.status == JobStatus.FAILED }
@@ -785,8 +941,8 @@ private fun SimpleJobCard(
             .background(palette.surface)
             .border(1.dp, palette.border, shape)
             .then(
-                if (canOpen && mediaPath != null) Modifier.clickable {
-                    if (!PlatformActions.playFile(mediaPath)) {
+                if (openablePath != null) Modifier.clickable {
+                    if (!PlatformActions.playFile(openablePath)) {
                         onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
                     }
                 } else Modifier
@@ -863,10 +1019,10 @@ private fun SimpleJobCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             when {
-                canOpen && mediaPath != null -> {
+                openablePath != null -> {
                     Button(
                         onClick = {
-                            if (!PlatformActions.playFile(mediaPath)) {
+                            if (!PlatformActions.playFile(openablePath)) {
                                 onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
                             }
                         },
@@ -880,7 +1036,7 @@ private fun SimpleJobCard(
                     }
                     OutlinedButton(
                         onClick = {
-                            if (!PlatformActions.openFolder(mediaPath)) {
+                            if (!PlatformActions.openFolder(openablePath)) {
                                 onIntent(DownloaderIntent.ShowNotice(strings.fileNotFound))
                             }
                         },
@@ -972,189 +1128,954 @@ private fun SingleVideoDialog(
     onIntent: (DownloaderIntent) -> Unit,
 ) {
     val draft = state.draft
+    val useFa = state.settings.usePersianDigits
     val shape = RoundedCornerShape(palette.dialogRadiusDp.dp)
+    val media = draft.resolvedMedia
+    val showVideoColumn = draft.outputMode == OutputMode.MERGE || draft.outputMode == OutputMode.BOTH
+    val filteredVideos = draft.filteredVideos
+    val sortedAudios = draft.sortedAudios
+    val recommendedVideoId = filteredVideos.firstOrNull { !it.hasDrm }?.formatId
+    val selectedSubs = draft.subLangs
+        .split(',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toSet()
 
-    AlertDialog(
+    val durText = media?.durationSeconds?.let { sec ->
+        val m = sec / 60
+        val s = sec % 60
+        if (m >= 60) "${m / 60}:${(m % 60).toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
+        else "$m:${s.toString().padStart(2, '0')}"
+    }
+    val estSize = formatBytes(draft.estimatedBytes)
+    val container = draft.estimatedContainer
+
+    Dialog(
         onDismissRequest = { onIntent(DownloaderIntent.CloseAddDialog) },
-        containerColor = palette.surface,
-        shape = shape,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ThumbnailImage(
-                    url = draft.resolvedMedia?.thumbnailUrl ?: deriveYouTubeThumbnail(draft.url),
-                    fallbackGlyph = "▶",
-                    accentColor = palette.accent,
-                    bgColor = palette.surfaceElevated,
-                    modifier = Modifier
-                        .size(width = 96.dp, height = 54.dp)
-                        .clip(RoundedCornerShape(9.dp)),
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        draft.resolvedMedia?.title?.ifBlank { draft.url } ?: draft.url,
-                        color = palette.foreground,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val durText = draft.resolvedMedia?.durationSeconds?.let { sec ->
-                        val m = sec / 60
-                        val s = sec % 60
-                        if (m >= 60) "${m / 60}:${(m % 60).toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
-                        else "$m:${s.toString().padStart(2, '0')}"
-                    }
-                    val subMeta = listOfNotNull(draft.resolvedMedia?.uploader, durText).joinToString(" · ")
-                    if (subMeta.isNotBlank()) {
-                        Text(subMeta, color = palette.muted, fontSize = 12.sp)
-                    }
-                }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (draft.isFetching) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(vertical = 16.dp),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accent)
-                        Text(strings.gettingButton, color = palette.muted, fontSize = 13.sp)
-                    }
-                }
-                draft.fetchError?.let {
-                    Text(it, color = palette.danger, fontSize = 12.5.sp)
-                }
-
-                // 3 big ELI5 choices
-                SimpleQualityPreset.entries.forEach { preset ->
-                    val selected = draft.simplePreset == preset
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) palette.accentSoft else palette.background)
-                            .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(12.dp))
-                            .clickable { onIntent(DownloaderIntent.SelectSimplePreset(preset)) }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            when (preset) {
-                                SimpleQualityPreset.FULL_HD -> "🎬"
-                                SimpleQualityPreset.COMPACT_HD -> "📱"
-                                SimpleQualityPreset.AUDIO_MP3 -> "🎧"
-                            },
-                            fontSize = 18.sp,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                strings.presetTitles[preset] ?: preset.name,
-                                color = palette.foreground,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                strings.presetSubtitles[preset] ?: "",
-                                color = palette.muted,
-                                fontSize = 11.5.sp,
-                            )
-                        }
-                    }
-                }
-
-                // Single simple subtitles checkbox
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { onIntent(DownloaderIntent.ToggleIncludeSubs(!draft.includeSubs)) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = draft.includeSubs,
-                        onCheckedChange = { onIntent(DownloaderIntent.ToggleIncludeSubs(it)) },
-                    )
-                    Text(strings.includeSubs, color = palette.foreground, fontSize = 13.sp)
-                }
-
-                // Progressive disclosure: More options
-                TextButton(
-                    onClick = { onIntent(DownloaderIntent.ToggleMoreOptions(!draft.moreOptionsOpen)) },
-                ) {
-                    Text(
-                        "${if (draft.moreOptionsOpen) "▾" else "▸"} ${strings.moreOptions}",
-                        color = palette.muted,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                if (draft.moreOptionsOpen) {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 920.dp)
+                .heightIn(max = 780.dp)
+                .border(1.dp, palette.border, shape),
+            color = palette.surface,
+            shape = shape,
+        ) {
+            BoxWithConstraints {
+                val isDialogWide = maxWidth >= 660.dp
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Scrollable body
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.background)
-                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = if (isDialogWide) 20.dp else 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
-                                VideoFilter.ALL to strings.filterAll,
-                                VideoFilter.WITH_SOUND to strings.filterWithSound,
-                                VideoFilter.VIDEO_ONLY to strings.filterVideoOnly,
-                            ).forEach { (f, lbl) ->
-                                val on = draft.videoFilter == f
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (on) palette.accentSoft else palette.surface)
-                                        .border(1.dp, if (on) palette.accent else palette.border, CircleShape)
-                                        .clickable { onIntent(DownloaderIntent.UpdateDraftVideoFilter(f)) }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        // Header: Thumbnail + Metadata Badges + Title + URL + Close
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            ThumbnailImage(
+                                url = media?.thumbnailUrl ?: deriveYouTubeThumbnail(draft.url),
+                                fallbackGlyph = "▶",
+                                accentColor = palette.accent,
+                                bgColor = palette.surfaceElevated,
+                                modifier = Modifier
+                                    .size(
+                                        width = if (isDialogWide) 128.dp else 92.dp,
+                                        height = if (isDialogWide) 72.dp else 52.dp,
+                                    )
+                                    .clip(RoundedCornerShape(10.dp)),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(lbl, color = if (on) palette.accent else palette.muted, fontSize = 11.5.sp)
+                                    DialogPill(
+                                        text = localizeDigits(
+                                            listOfNotNull("YouTube", durText).joinToString(" · "),
+                                            useFa,
+                                        ),
+                                        bg = palette.accentSoft,
+                                        fg = palette.accent,
+                                    )
+                                    if (media != null && media.chaptersCount > 0) {
+                                        DialogPill(
+                                            text = localizeDigits("${media.chaptersCount} ${strings.chaptersChip}", useFa),
+                                            bg = palette.playlistSoft,
+                                            fg = palette.playlist,
+                                        )
+                                    }
+                                    if (media != null && media.videos.any { it.isHighCompat } && draft.rankingProfile == RankingProfile.COMPATIBILITY) {
+                                        DialogPill(
+                                            text = "MP4 · H.264",
+                                            bg = palette.successSoft,
+                                            fg = palette.success,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = media?.title?.ifBlank { draft.url } ?: draft.url,
+                                    color = palette.foreground,
+                                    fontSize = if (isDialogWide) 17.sp else 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val metaLine = listOfNotNull(
+                                    media?.uploader?.takeIf { it.isNotBlank() },
+                                    draft.url.takeIf { it.isNotBlank() },
+                                ).joinToString(" · ")
+                                Text(
+                                    text = metaLine,
+                                    color = palette.muted,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.background)
+                                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                    .clickable { onIntent(DownloaderIntent.CloseAddDialog) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("✕", color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (draft.isFetching) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.background)
+                                    .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 16.dp, vertical = 20.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accent)
+                                Text(strings.gettingButton, color = palette.muted, fontSize = 13.sp)
+                            }
+                        }
+                        draft.fetchError?.let { rawErr ->
+                            val isAuth = draft.suggestCookies || draft.fetchErrorKind == "auth_required"
+                            val isOutdated = draft.suggestEngineUpdate || draft.fetchErrorKind == "engine_outdated"
+                            val bannerColor = if (isAuth) palette.warning else palette.danger
+                            val bannerBg = if (isAuth) palette.warningSoft else palette.dangerSoft
+                            val headline = when {
+                                isAuth -> strings.authNeededTitle
+                                isOutdated -> strings.apiChangedTitle
+                                else -> rawErr
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bannerBg)
+                                    .border(1.dp, bannerColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(headline, color = bannerColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                draft.fetchErrorHint?.takeIf { it.isNotBlank() }?.let { hint ->
+                                    Text(hint, color = palette.foreground, fontSize = 12.sp)
+                                }
+                                if (isAuth) {
+                                    Text(strings.browserCookiesLabel, color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        listOf("" to strings.browserCookiesNone, "chrome" to "Chrome", "firefox" to "Firefox", "chromium" to "Chromium", "brave" to "Brave", "edge" to "Edge").forEach { (id, label) ->
+                                            val active = state.updateStatus.cookiesFromBrowser == id
+                                            ToggleChip(
+                                                label = if (active && id.isNotEmpty()) "✓ $label" else label,
+                                                active = active,
+                                                palette = palette,
+                                                accentColor = palette.accent,
+                                                onClick = { onIntent(DownloaderIntent.SetBrowserCookies(id)) },
+                                            )
+                                        }
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (isOutdated || isAuth) {
+                                        Button(
+                                            onClick = { onIntent(DownloaderIntent.UpdateEngine) },
+                                            enabled = !state.isUpdatingEngine,
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = palette.accent,
+                                                contentColor = palette.onAccent,
+                                            ),
+                                        ) {
+                                            Text(
+                                                if (state.isUpdatingEngine) strings.updatingEngineLabel else strings.updateEngineButton,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onIntent(DownloaderIntent.FetchUrl) },
+                                        enabled = !draft.isFetching,
+                                        shape = RoundedCornerShape(8.dp),
+                                    ) {
+                                        Text(strings.retry, color = palette.foreground, fontSize = 11.5.sp)
+                                    }
+                                    TextButton(
+                                        onClick = { onIntent(DownloaderIntent.ToggleRawFetchError(!draft.showRawFetchError)) },
+                                    ) {
+                                        Text(
+                                            "${if (draft.showRawFetchError) "▾" else "▸"} ${strings.technicalDetails}",
+                                            color = palette.muted,
+                                            fontSize = 11.5.sp,
+                                        )
+                                    }
+                                }
+                                if (draft.showRawFetchError) {
+                                    Text(
+                                        rawErr,
+                                        color = palette.muted,
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                                state.updateStatus.lastReceipt?.takeIf { it.message.isNotBlank() && (isOutdated || isAuth) }?.let { rec ->
+                                    Text(
+                                        "${rec.status.uppercase()}: ${rec.message}",
+                                        color = if (rec.status == "verified") palette.success else palette.warning,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
                                 }
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = draft.dualSubs, onCheckedChange = { onIntent(DownloaderIntent.ToggleDraftDualSubs(it)) })
-                            Text(strings.dualSubs, color = palette.foreground, fontSize = 12.5.sp)
+
+                        // Control Bar: OUTPUT MODE + VIDEO FILTER + PRIORITY
+                        if (isDialogWide) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Column(modifier = Modifier.weight(1.45f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SectionMicroLabel(strings.outputModeLabel, palette)
+                                    SegmentedRow(
+                                        options = listOf(
+                                            OutputMode.MERGE to "${strings.modeMergeLabel} ($container)",
+                                            OutputMode.AUDIO_ONLY to strings.modeAudioOnlyLabel,
+                                            OutputMode.BOTH to strings.modeBothLabel,
+                                            OutputMode.AUDIO_COPY to strings.modeAudioCopyLabel,
+                                        ),
+                                        selected = draft.outputMode,
+                                        palette = palette,
+                                        onSelect = { onIntent(DownloaderIntent.UpdateDraftOutputMode(it)) },
+                                    )
+                                }
+                                if (showVideoColumn) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SectionMicroLabel(strings.videoFilterLabel, palette)
+                                        SegmentedRow(
+                                            options = listOf(
+                                                VideoFilter.ALL to strings.filterAll,
+                                                VideoFilter.WITH_SOUND to strings.filterWithSound,
+                                                VideoFilter.VIDEO_ONLY to strings.filterVideoOnly,
+                                            ),
+                                            selected = draft.videoFilter,
+                                            palette = palette,
+                                            onSelect = { onIntent(DownloaderIntent.UpdateDraftVideoFilter(it)) },
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    SectionMicroLabel(strings.outputModeLabel, palette)
+                                    SegmentedRow(
+                                        options = listOf(
+                                            OutputMode.MERGE to "${strings.modeMergeLabel} ($container)",
+                                            OutputMode.AUDIO_ONLY to strings.modeAudioOnlyLabel,
+                                            OutputMode.BOTH to strings.modeBothLabel,
+                                            OutputMode.AUDIO_COPY to strings.modeAudioCopyLabel,
+                                        ),
+                                        selected = draft.outputMode,
+                                        palette = palette,
+                                        onSelect = { onIntent(DownloaderIntent.UpdateDraftOutputMode(it)) },
+                                    )
+                                }
+                                if (showVideoColumn) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        SectionMicroLabel(strings.videoFilterLabel, palette)
+                                        SegmentedRow(
+                                            options = listOf(
+                                                VideoFilter.ALL to strings.filterAll,
+                                                VideoFilter.WITH_SOUND to strings.filterWithSound,
+                                                VideoFilter.VIDEO_ONLY to strings.filterVideoOnly,
+                                            ),
+                                            selected = draft.videoFilter,
+                                            palette = palette,
+                                            onSelect = { onIntent(DownloaderIntent.UpdateDraftVideoFilter(it)) },
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = draft.embedSubs, onCheckedChange = { onIntent(DownloaderIntent.ToggleDraftEmbedSubs(it)) })
-                            Text(strings.embedSubs, color = palette.foreground, fontSize = 12.5.sp)
+
+                        // Stream picker (or quick fallback presets if backend returned no stream list)
+                        val hasStreams = media != null && (media.videos.isNotEmpty() || media.audios.isNotEmpty())
+                        if (hasStreams) {
+                            // Compatibility vs Max Quality toggle
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SectionMicroLabel(strings.rankingLabel, palette)
+                                Box(modifier = Modifier.widthIn(max = 360.dp)) {
+                                    SegmentedRow(
+                                        options = listOf(
+                                            RankingProfile.COMPATIBILITY to strings.compatProfileLabel,
+                                            RankingProfile.QUALITY to strings.qualityProfileLabel,
+                                        ),
+                                        selected = draft.rankingProfile,
+                                        palette = palette,
+                                        onSelect = { onIntent(DownloaderIntent.UpdateDraftProfile(it)) },
+                                    )
+                                }
+                            }
+
+                            if (isDialogWide && showVideoColumn) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    VideoStreamColumn(
+                                        videos = filteredVideos,
+                                        selectedVideoId = draft.selectedVideoId,
+                                        recommendedId = recommendedVideoId,
+                                        strings = strings,
+                                        palette = palette,
+                                        useFa = useFa,
+                                        onSelect = { onIntent(DownloaderIntent.SelectVideoFormat(it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    AudioStreamColumn(
+                                        audios = sortedAudios,
+                                        selectedAudioId = draft.selectedAudioId,
+                                        allowNone = showVideoColumn,
+                                        strings = strings,
+                                        palette = palette,
+                                        useFa = useFa,
+                                        onSelect = { onIntent(DownloaderIntent.SelectAudioFormat(it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            } else {
+                                if (showVideoColumn) {
+                                    VideoStreamColumn(
+                                        videos = filteredVideos,
+                                        selectedVideoId = draft.selectedVideoId,
+                                        recommendedId = recommendedVideoId,
+                                        strings = strings,
+                                        palette = palette,
+                                        useFa = useFa,
+                                        onSelect = { onIntent(DownloaderIntent.SelectVideoFormat(it)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                AudioStreamColumn(
+                                    audios = sortedAudios,
+                                    selectedAudioId = draft.selectedAudioId,
+                                    allowNone = showVideoColumn,
+                                    strings = strings,
+                                    palette = palette,
+                                    useFa = useFa,
+                                    onSelect = { onIntent(DownloaderIntent.SelectAudioFormat(it)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        } else if (!draft.isFetching) {
+                            Text(strings.quickPresetsHint, color = palette.muted, fontSize = 12.sp)
+                            SimpleQualityPreset.entries.forEach { preset ->
+                                val selected = draft.simplePreset == preset
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) palette.accentSoft else palette.background)
+                                        .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(12.dp))
+                                        .clickable { onIntent(DownloaderIntent.SelectSimplePreset(preset)) }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    RadioDot(selected = selected, palette = palette)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            strings.presetTitles[preset] ?: preset.name,
+                                            color = palette.foreground,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            strings.presetSubtitles[preset] ?: "",
+                                            color = palette.muted,
+                                            fontSize = 11.5.sp,
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = draft.embedChapters, onCheckedChange = { onIntent(DownloaderIntent.ToggleDraftEmbedChapters(it)) })
-                            Text(strings.embedChapters, color = palette.foreground, fontSize = 12.5.sp)
+
+                        // Subtitles & post-processing pill bar
+                        val availableSubLangs = buildList {
+                            val seen = mutableSetOf<String>()
+                            listOf("en", "fa").forEach { code ->
+                                if (media == null || media.subtitles.any { it.lang == code } || code in selectedSubs) {
+                                    if (seen.add(code)) add(code)
+                                }
+                            }
+                            media?.subtitles.orEmpty().forEach { sub ->
+                                if (sub.lang.isNotBlank() && seen.size < 8 && seen.add(sub.lang)) {
+                                    add(sub.lang)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.background)
+                                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SectionMicroLabel(strings.subtitlesLabel, palette)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                availableSubLangs.forEach { lang ->
+                                    val on = draft.includeSubs && lang in selectedSubs
+                                    ToggleChip(
+                                        label = "${if (on) "✓ " else ""}${lang.uppercase()}",
+                                        active = on,
+                                        palette = palette,
+                                        accentColor = palette.warning,
+                                        onClick = { onIntent(DownloaderIntent.ToggleSubtitleLang(lang)) },
+                                    )
+                                }
+                                ToggleChip(
+                                    label = strings.dualSubs,
+                                    active = draft.dualSubs,
+                                    palette = palette,
+                                    accentColor = palette.warning,
+                                    onClick = { onIntent(DownloaderIntent.ToggleDraftDualSubs(!draft.dualSubs)) },
+                                )
+                                ToggleChip(
+                                    label = strings.embedSubs,
+                                    active = draft.embedSubs,
+                                    palette = palette,
+                                    accentColor = palette.warning,
+                                    onClick = { onIntent(DownloaderIntent.ToggleDraftEmbedSubs(!draft.embedSubs)) },
+                                )
+                                ToggleChip(
+                                    label = strings.chaptersChip,
+                                    active = draft.embedChapters,
+                                    palette = palette,
+                                    accentColor = palette.warning,
+                                    onClick = { onIntent(DownloaderIntent.ToggleDraftEmbedChapters(!draft.embedChapters)) },
+                                )
+                                ToggleChip(
+                                    label = "UTF-8 BOM",
+                                    active = draft.subBom,
+                                    palette = palette,
+                                    accentColor = palette.warning,
+                                    onClick = { onIntent(DownloaderIntent.ToggleDraftSubBom(!draft.subBom)) },
+                                )
+                            }
+                        }
+
+                        // Compact 4-card summary strip
+                        val speedValue = if (state.settings.speedLimitKbps <= 0) {
+                            strings.fullSpeed
+                        } else {
+                            localizeDigits("${state.settings.speedLimitKbps / 1024.0} MB/s".replace(".0 ", " "), useFa)
+                        }
+                        val infoCards = listOf(
+                            strings.saveToLabel to "~/Downloads",
+                            strings.connectionsLabel to localizeDigits("${state.settings.maxConnections} segments", useFa),
+                            strings.speedLimitShortLabel to speedValue,
+                            strings.afterFinishLabel to (strings.postActionNames[state.settings.postAction] ?: "Notify"),
+                        )
+                        if (isDialogWide) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                infoCards.forEach { (k, v) ->
+                                    DialogInfoCard(k, v, palette, Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DialogInfoCard(infoCards[0].first, infoCards[0].second, palette, Modifier.weight(1f))
+                                    DialogInfoCard(infoCards[1].first, infoCards[1].second, palette, Modifier.weight(1f))
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DialogInfoCard(infoCards[2].first, infoCards[2].second, palette, Modifier.weight(1f))
+                                    DialogInfoCard(infoCards[3].first, infoCards[3].second, palette, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = palette.border)
+
+                    // Sticky Footer: Estimated size + Cancel + Queue Download
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.surface)
+                            .padding(horizontal = if (isDialogWide) 22.dp else 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = strings.estSizePrefix,
+                                    color = palette.muted,
+                                    fontSize = 12.5.sp,
+                                )
+                                Text(
+                                    text = localizeDigits(estSize ?: "—", useFa),
+                                    color = palette.foreground,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                                if (isDialogWide) {
+                                    Text(
+                                        text = "· $container · ${strings.readyToQueue}",
+                                        color = palette.success,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { onIntent(DownloaderIntent.CloseAddDialog) },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(strings.cancel, color = palette.foreground, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.SubmitDraft) },
+                            enabled = draft.url.isNotBlank(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent,
+                            ),
+                        ) {
+                            Text("↓ ${strings.queueDownloadButton}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = { onIntent(DownloaderIntent.CloseAddDialog) }) {
-                Text(strings.cancel, color = palette.muted)
+        }
+    }
+}
+
+@Composable
+private fun VideoStreamColumn(
+    videos: List<VideoFormatOption>,
+    selectedVideoId: String?,
+    recommendedId: String?,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+    useFa: Boolean,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.background)
+            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionMicroLabel(strings.videoStreams, palette)
+            Text(
+                localizeDigits("${videos.size}", useFa),
+                color = palette.dim,
+                fontSize = 11.sp,
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            videos.forEach { video ->
+                val selected = video.formatId == selectedVideoId
+                val details = buildList {
+                    add(video.ext.uppercase())
+                    add(video.displayCodec)
+                    video.fps?.let { if (it > 30.0) add("${it.toInt()} fps") }
+                    when {
+                        video.hasDrm -> add("DRM")
+                        video.isAv1 -> add(strings.av1CompatHint)
+                        video.isHighCompat -> add(strings.bestCompatHint)
+                        video.kind == "progressive" -> add(strings.filterWithSound)
+                    }
+                }.joinToString(" · ")
+                val sizeLabel = formatBytes(video.filesize)
+                    ?: video.tbrKbps?.let { "${it.toInt()} kbps" }
+                    ?: ""
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) palette.accentSoft else palette.surface)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) palette.accent else palette.border,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable(enabled = !video.hasDrm) { onSelect(video.formatId) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RadioDot(selected = selected, palette = palette)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = localizeDigits(video.displayResolution, useFa),
+                                color = if (video.hasDrm) palette.dim else palette.foreground,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (video.formatId == recommendedId) {
+                                DialogPill(
+                                    text = strings.recommendedBadge,
+                                    bg = palette.successSoft,
+                                    fg = palette.success,
+                                )
+                            }
+                            if (video.isHdr) {
+                                DialogPill(
+                                    text = "HDR",
+                                    bg = palette.warningSoft,
+                                    fg = palette.warning,
+                                )
+                            }
+                            if (video.isAv1) {
+                                DialogPill(
+                                    text = "AV1",
+                                    bg = palette.warningSoft,
+                                    fg = palette.warning,
+                                )
+                            }
+                        }
+                        Text(
+                            text = localizeDigits(details, useFa),
+                            color = palette.muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (sizeLabel.isNotBlank()) {
+                        Text(
+                            text = localizeDigits(sizeLabel, useFa),
+                            color = if (selected) palette.accent else palette.muted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onIntent(DownloaderIntent.SubmitDraft) },
-                enabled = draft.url.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-            ) {
-                Text(strings.downloadButton, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun AudioStreamColumn(
+    audios: List<AudioFormatOption>,
+    selectedAudioId: String?,
+    allowNone: Boolean,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+    useFa: Boolean,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.background)
+            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionMicroLabel(strings.audioStreams, palette)
+            Text(
+                localizeDigits("${audios.size}", useFa),
+                color = palette.dim,
+                fontSize = 11.sp,
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            audios.forEach { audio ->
+                val selected = audio.formatId == selectedAudioId
+                val details = buildList {
+                    add(audio.displayCodec)
+                    audio.abrKbps?.let { add("${it.toInt()} kbps") }
+                    audio.sampleRateHz?.let { add("${(it / 1000.0).toString().removeSuffix(".0")} kHz") }
+                    add(audio.ext.uppercase())
+                }.joinToString(" · ")
+                val sizeLabel = formatBytes(audio.filesize).orEmpty()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) palette.accentSoft else palette.surface)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) palette.accent else palette.border,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable { onSelect(audio.formatId) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RadioDot(selected = selected, palette = palette)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = audio.displayTitle,
+                                color = palette.foreground,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (audio.isOriginalAudio) {
+                                DialogPill(
+                                    text = strings.originalBadge,
+                                    bg = palette.successSoft,
+                                    fg = palette.success,
+                                )
+                            }
+                            if (audio.isDrc) {
+                                DialogPill(
+                                    text = "DRC",
+                                    bg = palette.warningSoft,
+                                    fg = palette.warning,
+                                )
+                            }
+                        }
+                        Text(
+                            text = localizeDigits(details, useFa),
+                            color = palette.muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (sizeLabel.isNotBlank()) {
+                        Text(
+                            text = localizeDigits(sizeLabel, useFa),
+                            color = if (selected) palette.accent else palette.muted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
             }
-        },
+            if (allowNone) {
+                val noneSelected = selectedAudioId == null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (noneSelected) palette.accentSoft else palette.surface)
+                        .border(
+                            width = if (noneSelected) 1.5.dp else 1.dp,
+                            color = if (noneSelected) palette.accent else palette.border,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable { onSelect(null) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RadioDot(selected = noneSelected, palette = palette)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            strings.noneVideoOnlyTitle,
+                            color = palette.foreground,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(strings.noneVideoOnlySub, color = palette.muted, fontSize = 11.sp)
+                    }
+                    Text(
+                        localizeDigits("0 MB", useFa),
+                        color = palette.dim,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadioDot(selected: Boolean, palette: DownloaderPalette) {
+    Box(
+        modifier = Modifier
+            .size(16.dp)
+            .clip(CircleShape)
+            .border(
+                width = if (selected) 5.dp else 1.5.dp,
+                color = if (selected) palette.accent else palette.dim,
+                shape = CircleShape,
+            ),
     )
+}
+
+@Composable
+private fun SectionMicroLabel(text: String, palette: DownloaderPalette) {
+    Text(
+        text = text,
+        color = palette.dim,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
+    )
+}
+
+@Composable
+private fun DialogPill(text: String, bg: Color, fg: Color) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    ) {
+        Text(text, color = fg, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ToggleChip(
+    label: String,
+    active: Boolean,
+    palette: DownloaderPalette,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (active) accentColor.copy(alpha = 0.16f) else palette.surface)
+            .border(1.dp, if (active) accentColor else palette.border, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (active) accentColor else palette.muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun DialogInfoCard(
+    label: String,
+    value: String,
+    palette: DownloaderPalette,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.background)
+            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        SectionMicroLabel(label, palette)
+        Text(
+            text = value,
+            color = palette.foreground,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -1392,12 +2313,6 @@ private fun SettingsDialog(
             ) {
                 Text(strings.appearanceSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 SegmentedRow(
-                    options = ThemePreset.entries.map { it to (strings.themeNames[it] ?: it.name) },
-                    selected = settings.themePreset,
-                    palette = palette,
-                    onSelect = { onIntent(DownloaderIntent.SetThemePreset(it)) },
-                )
-                SegmentedRow(
                     options = ThemeMode.entries.map { it to (strings.modeNames[it] ?: it.name) },
                     selected = settings.themeMode,
                     palette = palette,
@@ -1464,6 +2379,139 @@ private fun SettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                HorizontalDivider(color = palette.border)
+                Text(strings.updatesSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                val up = state.updateStatus
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(palette.background)
+                        .border(1.dp, palette.border, RoundedCornerShape(11.dp))
+                        .padding(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.appUpdateTitle, color = palette.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                buildString {
+                                    append("v${up.appVersion}")
+                                    if (up.appUpdateAvailable && up.appLatest != null) append(" → v${up.appLatest}")
+                                    else if (up.checkedAt != null) append(" · ${strings.upToDateLabel}")
+                                },
+                                color = if (up.appUpdateAvailable) palette.accent else palette.muted,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        if (up.appUpdateAvailable) {
+                            OutlinedButton(
+                                onClick = { PlatformActions.openUrl(up.appDownloadUrl) },
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(strings.downloadUpdateButton, color = palette.accent, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.engineUpdateTitle, color = palette.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                buildString {
+                                    append(up.engineVersion ?: "—")
+                                    if (up.engineUpdateAvailable && up.engineLatest != null) append(" → ${up.engineLatest}")
+                                    else if (up.checkedAt != null && up.engineVersion != null) append(" · ${strings.upToDateLabel}")
+                                },
+                                color = if (up.engineUpdateAvailable) palette.warning else palette.muted,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.UpdateEngine) },
+                            enabled = !state.isUpdatingEngine,
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accentSoft,
+                                contentColor = palette.accent,
+                            ),
+                        ) {
+                            Text(
+                                if (state.isUpdatingEngine) strings.updatingEngineLabel else strings.updateEngineButton,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { onIntent(DownloaderIntent.OpenUpdatesDialog(true)) },
+                            enabled = !state.isCheckingUpdates && !state.isUpdatingEngine,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                strings.updatesNavLabel,
+                                color = palette.foreground,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onIntent(DownloaderIntent.CheckUpdates) },
+                            enabled = !state.isCheckingUpdates,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                if (state.isCheckingUpdates) strings.checkingUpdatesLabel else strings.checkUpdatesButton,
+                                color = palette.foreground,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                    up.lastReceipt?.takeIf { it.message.isNotBlank() }?.let { rec ->
+                        Text(
+                            "${rec.status.uppercase()}: ${rec.message}",
+                            color = if (rec.status == "verified") palette.success else palette.warning,
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                    Text(
+                        "${strings.signedPacksLabel}: ${up.packVerification.uppercase()} · keyring: ${up.keyringBackend} · ${up.installedPacksCount} installed",
+                        color = palette.dim,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+
+                Text(strings.browserCookiesLabel, color = palette.foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(strings.browserCookiesHint, color = palette.muted, fontSize = 11.sp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf("" to strings.browserCookiesNone, "chrome" to "Chrome", "firefox" to "Firefox", "chromium" to "Chromium", "brave" to "Brave", "edge" to "Edge").forEach { (id, label) ->
+                        val active = up.cookiesFromBrowser == id
+                        ToggleChip(
+                            label = if (active && id.isNotEmpty()) "✓ $label" else label,
+                            active = active,
+                            palette = palette,
+                            accentColor = palette.accent,
+                            onClick = { onIntent(DownloaderIntent.SetBrowserCookies(id)) },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1475,4 +2523,428 @@ private fun SettingsDialog(
             }
         },
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UpdatesDialog(
+    state: DownloaderState,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+    onIntent: (DownloaderIntent) -> Unit,
+) {
+    val prefs = state.updatePrefs
+    val status = state.updateStatus
+    val useFa = state.settings.usePersianDigits
+    val busy = state.isCheckingUpdates || state.isUpdatingEngine
+    val shape = RoundedCornerShape(palette.dialogRadiusDp.dp)
+
+    Dialog(
+        onDismissRequest = { onIntent(DownloaderIntent.OpenUpdatesDialog(false)) },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 600.dp)
+                .heightIn(max = 700.dp)
+                .border(1.dp, palette.border, shape),
+            color = palette.surface,
+            shape = shape,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header (matches Fetchly Smart Fetch Dialog language)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.accentSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("↻", color = palette.accent, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = strings.updatesSection,
+                            color = palette.foreground,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = strings.updatesSubtitle,
+                            color = palette.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.background)
+                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                            .clickable { onIntent(DownloaderIntent.OpenUpdatesDialog(false)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", color = palette.muted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Scrollable Fetchly component cards
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp)
+                        .padding(bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Fetchly App Card
+                    FetchlyUpdateCard(
+                        glyph = "↓",
+                        glyphBg = palette.accentSoft,
+                        glyphTint = palette.accent,
+                        title = strings.appUpdateTitle,
+                        versionPill = localizeDigits("v${status.appVersion}", useFa),
+                        badgeText = when {
+                            !prefs.checkApp -> strings.skippedLabel
+                            status.appUpdateAvailable && status.appLatest != null ->
+                                "${strings.updateReadyBadge} · v${status.appLatest}"
+                            status.checkedAt != null -> strings.upToDateLabel
+                            else -> null
+                        },
+                        badgeBg = if (status.appUpdateAvailable) palette.accentSoft else palette.successSoft,
+                        badgeFg = when {
+                            !prefs.checkApp -> palette.dim
+                            status.appUpdateAvailable -> palette.accent
+                            else -> palette.success
+                        },
+                        enabled = prefs.checkApp,
+                        onToggleEnabled = { onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(checkApp = it))) },
+                        statusText = status.appStatusText.ifBlank {
+                            if (status.appUpdateAvailable && status.appLatest != null) {
+                                "Fetchly v${status.appLatest} is ready to download from GitHub."
+                            } else {
+                                "Checks VahidGarousi/downloader GitHub Releases."
+                            }
+                        },
+                        isLoading = state.isCheckingUpdates && prefs.checkApp,
+                        showPreRelease = true,
+                        preRelease = prefs.appPrerelease,
+                        onTogglePreRelease = {
+                            onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(appPrerelease = it)))
+                        },
+                        metaHint = "GitHub Releases",
+                        actionLabel = if (status.appUpdateAvailable) strings.downloadUpdateButton else null,
+                        onAction = { PlatformActions.openUrl(status.appDownloadUrl) },
+                        strings = strings,
+                        palette = palette,
+                    )
+
+                    // yt-dlp Engine Card
+                    FetchlyUpdateCard(
+                        glyph = "⚙",
+                        glyphBg = palette.warningSoft,
+                        glyphTint = palette.warning,
+                        title = strings.engineUpdateTitle,
+                        versionPill = localizeDigits(status.engineVersion ?: "—", useFa),
+                        badgeText = when {
+                            !prefs.checkEngine -> strings.skippedLabel
+                            state.isUpdatingEngine -> strings.updatingEngineLabel
+                            status.engineUpdateAvailable && status.engineLatest != null ->
+                                "${strings.updateReadyBadge} · ${status.engineLatest}"
+                            status.checkedAt != null && status.engineVersion != null -> strings.upToDateLabel
+                            else -> null
+                        },
+                        badgeBg = if (status.engineUpdateAvailable || state.isUpdatingEngine) {
+                            palette.warningSoft
+                        } else {
+                            palette.successSoft
+                        },
+                        badgeFg = when {
+                            !prefs.checkEngine -> palette.dim
+                            status.engineUpdateAvailable || state.isUpdatingEngine -> palette.warning
+                            else -> palette.success
+                        },
+                        enabled = prefs.checkEngine,
+                        onToggleEnabled = { onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(checkEngine = it))) },
+                        statusText = when {
+                            state.isUpdatingEngine -> "Downloading & verifying SHA-256 from GitHub Releases…"
+                            status.engineStatusText.isNotBlank() -> status.engineStatusText
+                            else -> "Checks yt-dlp/yt-dlp GitHub Releases with SHA-256 verification."
+                        },
+                        isLoading = (state.isCheckingUpdates || state.isUpdatingEngine) && prefs.checkEngine,
+                        showPreRelease = true,
+                        preRelease = prefs.enginePrerelease,
+                        onTogglePreRelease = {
+                            onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(enginePrerelease = it)))
+                        },
+                        metaHint = "SHA-256 verified",
+                        actionLabel = null,
+                        onAction = {},
+                        strings = strings,
+                        palette = palette,
+                    )
+
+                    // Signed Engine Packs Card
+                    FetchlyUpdateCard(
+                        glyph = "✓",
+                        glyphBg = palette.successSoft,
+                        glyphTint = palette.success,
+                        title = strings.signedPacksLabel,
+                        versionPill = status.packVerification.uppercase(),
+                        badgeText = localizeDigits("${status.installedPacksCount} installed", useFa),
+                        badgeBg = palette.surfaceElevated,
+                        badgeFg = palette.muted,
+                        enabled = prefs.checkPacks,
+                        onToggleEnabled = { onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(checkPacks = it))) },
+                        statusText = status.packsStatusText.ifBlank {
+                            "Verified before install · OS keyring: ${status.keyringBackend}"
+                        },
+                        isLoading = false,
+                        showPreRelease = false,
+                        preRelease = false,
+                        onTogglePreRelease = {},
+                        metaHint = "Keyring: ${status.keyringBackend}",
+                        actionLabel = null,
+                        onAction = {},
+                        strings = strings,
+                        palette = palette,
+                    )
+
+                    if (state.mediaEnv.components.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        SectionMicroLabel(strings.codecsSection, palette)
+                        state.mediaEnv.components.forEach { comp ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(palette.cornerRadiusDp.dp))
+                                    .background(palette.background)
+                                    .border(1.dp, palette.border, RoundedCornerShape(palette.cornerRadiusDp.dp))
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(comp.label, color = palette.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        DialogPill(
+                                            text = if (comp.installed) strings.installedBadge else strings.missingBadge,
+                                            bg = if (comp.installed) palette.successSoft else palette.warningSoft,
+                                            fg = if (comp.installed) palette.success else palette.warning,
+                                        )
+                                    }
+                                    Text(comp.reason, color = palette.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (comp.canInstall) {
+                                    OutlinedButton(
+                                        onClick = { onIntent(DownloaderIntent.RequestCodecInstall(comp)) },
+                                        enabled = !state.isInstallingCodec,
+                                        shape = RoundedCornerShape(8.dp),
+                                    ) {
+                                        Text(strings.installButton, color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.border)
+
+                // Clean Fetchly footer: Use proxy chip + Check only + Update now
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .padding(horizontal = 22.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ToggleChip(
+                        label = "${if (prefs.useProxy) "● " else "○ "}${strings.updateViaProxy}",
+                        active = prefs.useProxy,
+                        palette = palette,
+                        accentColor = palette.success,
+                        onClick = { onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(useProxy = !prefs.useProxy))) },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { onIntent(DownloaderIntent.RunUpdates(install = false)) },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(
+                            if (state.isCheckingUpdates) strings.checkingUpdatesLabel else strings.onlyCheckButton,
+                            color = palette.foreground,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    Button(
+                        onClick = { onIntent(DownloaderIntent.RunUpdates(install = true)) },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = palette.onAccent,
+                        ),
+                    ) {
+                        if (state.isUpdatingEngine) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = palette.onAccent,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.updatingEngineLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text("↓ ${strings.checkAndUpdateButton}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FetchlyUpdateCard(
+    glyph: String,
+    glyphBg: Color,
+    glyphTint: Color,
+    title: String,
+    versionPill: String,
+    badgeText: String?,
+    badgeBg: Color,
+    badgeFg: Color,
+    enabled: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
+    statusText: String,
+    isLoading: Boolean,
+    showPreRelease: Boolean,
+    preRelease: Boolean,
+    onTogglePreRelease: (Boolean) -> Unit,
+    metaHint: String,
+    actionLabel: String?,
+    onAction: () -> Unit,
+    strings: AppStrings,
+    palette: DownloaderPalette,
+) {
+    val cardShape = RoundedCornerShape(palette.cornerRadiusDp.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.background)
+            .border(
+                width = 1.dp,
+                color = if (enabled) palette.border else palette.border.copy(alpha = 0.5f),
+                shape = cardShape,
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Card header row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (enabled) glyphBg else palette.surfaceElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    glyph,
+                    color = if (enabled) glyphTint else palette.dim,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        color = if (enabled) palette.foreground else palette.muted,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    DialogPill(text = versionPill, bg = palette.surfaceElevated, fg = palette.muted)
+                    if (badgeText != null) {
+                        DialogPill(text = badgeText, bg = badgeBg, fg = badgeFg)
+                    }
+                }
+                Text(
+                    text = statusText,
+                    color = if (enabled) palette.muted else palette.dim,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = onToggleEnabled)
+        }
+
+        if (isLoading) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                color = palette.accent,
+                trackColor = palette.track,
+            )
+        }
+
+        // Card footer: subtle pre-release chip + hint + optional Download button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showPreRelease) {
+                ToggleChip(
+                    label = "${if (preRelease) "✓ " else ""}${strings.checkPreRelease}",
+                    active = preRelease,
+                    palette = palette,
+                    accentColor = palette.accent,
+                    onClick = { onTogglePreRelease(!preRelease) },
+                )
+            }
+            Text(
+                text = metaHint,
+                color = palette.dim,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f),
+            )
+            if (actionLabel != null) {
+                Button(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentSoft,
+                        contentColor = palette.accent,
+                    ),
+                ) {
+                    Text(actionLabel, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
 }

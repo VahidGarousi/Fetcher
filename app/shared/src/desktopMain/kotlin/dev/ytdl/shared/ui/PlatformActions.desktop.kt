@@ -36,6 +36,17 @@ actual object PlatformActions {
         openFolder(downloads.absolutePath)
     }.getOrDefault(false)
 
+    actual fun openUrl(url: String): Boolean = runCatching {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return false
+        if (openWithOsCommand(trimmed)) return true
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            Desktop.getDesktop().browse(java.net.URI(trimmed))
+            return true
+        }
+        false
+    }.getOrDefault(false)
+
     actual fun readClipboardText(): String? = runCatching {
         val cb = Toolkit.getDefaultToolkit().systemClipboard
         if (cb.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
