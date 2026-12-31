@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from ytdl.errors import (
+    AuthRequiredError,
     BackendError,
     FormatNotFoundError,
     NetworkTimeoutError,
@@ -18,6 +19,7 @@ from ytdl.errors import (
 from ytdl.models import (
     Chapter,
     FormatKind,
+    ImageAsset,
     MediaFormat,
     ProbeResult,
     ResolvedStream,
@@ -29,6 +31,12 @@ from ytdl.models import (
     normalize_acodec_family,
     normalize_dynamic_range,
     normalize_vcodec_family,
+)
+from ytdl.platforms import (
+    detect_platform,
+    is_instagram_carousel_candidate,
+    is_instagram_story_url,
+    resolve_images_with_gallery_dl,
 )
 
 VALID_PLAYER_CLIENTS = ("default", "web", "ios", "android", "tv", "mweb")
@@ -132,10 +140,23 @@ def normalize_ytdlp_info(
     source_url: str,
     backend_name: str,
     player_client: str | None = None,
+    images: tuple[ImageAsset, ...] = (),
 ) -> VideoInfo:
     """Convert raw ``yt-dlp --dump-single-json`` output into a ``VideoInfo``."""
+    platform = detect_platform(str(payload.get("webpage_url") or source_url))
+    # Support multi-item carousel payloads (e.g. Instagram /p/ posts returning entries[]).
+    raw_formats: list[dict[str, Any]] = list(payload.get("formats") or [])
+    if not raw_formats and isinstance(payload.get("entries"), list):
+        for entry in payload["entries"]:
+            if isinstance(entry, dict):
+                entry_formats = entry.get("formats") or []
+                if entry_formats:
+                    raw_formats.extend(entry_formats)
+                elif entry.get("url"):
+                    raw_formats.append(entry)
+
     formats: list[MediaFormat] = []
-    for raw in payload.get("formats") or []:
+    for raw in raw_formats:
         stream_url = raw.get("url")
         if not stream_url:
             continue
@@ -211,6 +232,8 @@ def normalize_ytdlp_info(
             payload.get("automatic_captions"), is_auto=True
         ),
         chapters=_normalize_chapters(payload.get("chapters")),
+        platform=platform,
+        images=images,
     )
 
 
@@ -253,9 +276,11 @@ class YtDlpBackend:
             self.executable,
             "--dump-single-json",
             "--no-warnings",
-            "--no-playlist",
         ]
-        if self.player_client != "default":
+        # Keep carousel entries for Instagram /p/ posts instead of forcing --no-playlist.
+        if not is_instagram_carousel_candidate(url):
+            cmd.append("--no-playlist")
+        if self.player_client != "default" and detect_platform(url) == "youtube":
             cmd.extend(["--extractor-args", f"youtube:player_client={self.player_client}"])
         if self.cookies_from_browser:
             cmd.extend(["--cookies-from-browser", self.cookies_from_browser])
@@ -293,12 +318,53 @@ class YtDlpBackend:
             ) from exc
 
     def resolve(self, url: str) -> VideoInfo:
-        payload = self._run_json(url)
+        platform = detect_platform(url)
+        try:
+            payload = self._run_json(url)
+        except BackendError as exc:
+            if platform == "instagram":
+                # Try optional gallery-dl for image-only or carousel Instagram posts.
+                if is_instagram_carousel_candidate(url):
+                    g_title, g_uploader, images = resolve_images_with_gallery_dl(
+                        url,
+                        cookies_from_browser=self.cookies_from_browser,
+                        cookies_file=self.cookies_file,
+                        proxy_url=self.proxy_url,
+                    )
+                    if images:
+                        return VideoInfo(
+                            video_id=url.rstrip("/").split("/")[-1],
+                            title=g_title or "Instagram Post",
+                            url=url,
+                            formats=(),
+                            backend_name="gallery-dl",
+                            uploader=g_uploader,
+                            thumbnail_url=images[0].url,
+                            platform="instagram",
+                            images=images,
+                        )
+                if is_instagram_story_url(url) and not self.cookies_from_browser and not self.cookies_file:
+                    raise AuthRequiredError(
+                        "Instagram Stories usually require browser sign-in cookies. "
+                        "Open Cookies in Fetchly, pick your signed-in browser, and try again.",
+                        backend=self.name,
+                    ) from exc
+            raise
+
+        extra_images: tuple[ImageAsset, ...] = ()
+        if platform == "instagram" and is_instagram_carousel_candidate(url):
+            _, _, extra_images = resolve_images_with_gallery_dl(
+                url,
+                cookies_from_browser=self.cookies_from_browser,
+                cookies_file=self.cookies_file,
+                proxy_url=self.proxy_url,
+            )
         return normalize_ytdlp_info(
             payload,
             source_url=url,
             backend_name=self.name,
             player_client=None if self.player_client == "default" else self.player_client,
+            images=extra_images,
         )
 
     def get_stream_url(self, url: str, format_id: str) -> ResolvedStream:

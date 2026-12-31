@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-FormatKind = Literal["video", "audio", "progressive"]
+FormatKind = Literal["video", "audio", "progressive", "image"]
 RankingProfile = Literal["quality", "compatibility"]
 
 _VIDEO_CODEC_RANK_QUALITY = {"av1": 4, "vp9": 3, "hevc": 2, "h264": 1}
@@ -309,8 +309,20 @@ class Chapter:
 
 
 @dataclass(frozen=True)
+class ImageAsset:
+    """A single downloadable image (e.g. Instagram photo post or carousel slide)."""
+
+    url: str
+    ext: str = "jpg"
+    width: int | None = None
+    height: int | None = None
+    index: int = 1
+    http_headers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class VideoInfo:
-    """Normalized metadata and available streams for a single video."""
+    """Normalized metadata and available streams for a single video or media post."""
 
     video_id: str
     title: str
@@ -324,6 +336,8 @@ class VideoInfo:
     subtitles: tuple[SubtitleTrack, ...] = ()
     automatic_captions: tuple[SubtitleTrack, ...] = ()
     chapters: tuple[Chapter, ...] = ()
+    platform: str = "generic"
+    images: tuple[ImageAsset, ...] = ()
 
     @property
     def video_formats(self) -> list[MediaFormat]:

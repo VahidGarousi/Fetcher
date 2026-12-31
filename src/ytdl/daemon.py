@@ -231,10 +231,21 @@ class DaemonService:
                 "video_id": info.video_id,
                 "title": info.title,
                 "url": info.url,
+                "platform": info.platform,
                 "uploader": info.uploader,
                 "duration_seconds": info.duration_seconds,
                 "thumbnail_url": info.thumbnail_url,
                 "best_summary": summary,
+                "images": [
+                    {
+                        "url": img.url,
+                        "ext": img.ext,
+                        "width": img.width,
+                        "height": img.height,
+                        "index": img.index,
+                    }
+                    for img in info.images
+                ],
                 "videos": [
                     {
                         "format_id": f.format_id,
@@ -596,6 +607,51 @@ class QueueWorker:
             info = backend.resolve(job.url)
             if self._is_interrupted(job.job_id):
                 return "interrupted"
+
+            # Direct image / carousel download path (no ffmpeg muxing needed).
+            if info.images and (job.category == "images" or job.quality == "images" or not info.formats):
+                stem = resolve_download_stem(Path(job.output_dir), cfg.filename_template, info)
+                downloader = self._downloader_factory(proxy_url=proxy_url, limiter=limiter)
+                self.store.update_job(
+                    job.job_id,
+                    title=info.title,
+                    category="images",
+                    media_id=info.video_id or None,
+                    backend_name=backend.name,
+                    status="downloading",
+                )
+                saved_paths: list[str] = []
+                total_done = 0
+                for idx, img in enumerate(info.images, start=1):
+                    if self._is_interrupted(job.job_id):
+                        return "interrupted"
+                    suffix = f"_{idx:02d}" if len(info.images) > 1 else ""
+                    target = Path(f"{stem}{suffix}.{img.ext}")
+                    res = downloader.download(
+                        url=img.url,
+                        target_path=target,
+                        headers=dict(img.http_headers),
+                        should_stop=lambda: self._is_interrupted(job.job_id),
+                    )
+                    if res.status == "paused" or self._is_interrupted(job.job_id):
+                        return "interrupted"
+                    total_done += res.bytes_downloaded
+                    saved_paths.append(str(target))
+                self.store.update_job(
+                    job.job_id,
+                    status="completed",
+                    downloaded_bytes=total_done,
+                    total_bytes=total_done or None,
+                    speed_bps=0.0,
+                    output_paths=tuple(saved_paths),
+                )
+                if info.video_id:
+                    self.store.mark_archived(info.video_id, title=info.title, source_url=info.url)
+                latest_settings = self.store.get_settings()
+                if str(latest_settings.get("post_action") or "notify") == "notify":
+                    self._post_action_runner("notify", title="Fetchly", body=f"Completed: {info.title}")
+                return "completed"
+
             selection = _resolve_job_selection(info, job)
             stem = resolve_download_stem(Path(job.output_dir), cfg.filename_template, info)
             est_total = selection.estimated_size_bytes

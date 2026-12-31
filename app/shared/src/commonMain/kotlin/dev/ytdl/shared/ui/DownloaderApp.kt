@@ -79,7 +79,9 @@ import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.model.VideoFilter
 import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
+import dev.ytdl.shared.model.detectPlatform
 import dev.ytdl.shared.model.formatBytes
+import dev.ytdl.shared.model.platformDisplayLabel
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.theme.DownloaderPalette
@@ -893,6 +895,7 @@ private fun MainWorkspace(
                         DownloadCategory.ALL,
                         DownloadCategory.VIDEO,
                         DownloadCategory.AUDIO,
+                        DownloadCategory.IMAGES,
                         DownloadCategory.PLAYLISTS,
                     ).forEach { cat ->
                         val active = state.selectedCategory == cat
@@ -1078,6 +1081,7 @@ private fun SimpleJobCard(
             url = job.resolvedThumbnailUrl,
             fallbackGlyph = when (job.category) {
                 DownloadCategory.AUDIO -> "♪"
+                DownloadCategory.IMAGES -> "🖼"
                 DownloadCategory.PLAYLISTS -> "☰"
                 DownloadCategory.SUBTITLES -> "CC"
                 else -> "▶"
@@ -1346,14 +1350,22 @@ private fun SingleVideoDialog(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    val platLabel = platformDisplayLabel(media?.platform ?: detectPlatform(draft.url))
                                     DialogPill(
                                         text = localizeDigits(
-                                            listOfNotNull("YouTube", durText).joinToString(" · "),
+                                            listOfNotNull(platLabel, durText).joinToString(" · "),
                                             useFa,
                                         ),
                                         bg = palette.accentSoft,
                                         fg = palette.accent,
                                     )
+                                    if (media != null && media.images.isNotEmpty()) {
+                                        DialogPill(
+                                            text = localizeDigits("${media.images.size} ${if (media.images.size == 1) "image" else "images"}", useFa),
+                                            bg = palette.successSoft,
+                                            fg = palette.success,
+                                        )
+                                    }
                                     if (media != null && media.chaptersCount > 0) {
                                         DialogPill(
                                             text = localizeDigits("${media.chaptersCount} ${strings.chaptersChip}", useFa),

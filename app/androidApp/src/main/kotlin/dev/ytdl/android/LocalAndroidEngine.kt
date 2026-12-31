@@ -24,6 +24,9 @@ import dev.ytdl.shared.model.UpdateReceipt
 import dev.ytdl.shared.model.UpdateStatus
 import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
+import dev.ytdl.shared.model.detectPlatform
+import dev.ytdl.shared.model.isInstagramCarouselUrl
+import dev.ytdl.shared.model.isInstagramStoryUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -157,14 +160,39 @@ class LocalAndroidEngine(
             val req = YoutubeDLRequest(url)
                 .addOption("--dump-single-json")
                 .addOption("--no-warnings")
-                .addOption("--no-playlist")
+            if (!isInstagramCarouselUrl(url)) {
+                req.addOption("--no-playlist")
+            }
             applyProxy(req)
-            val resp = YoutubeDL.getInstance().execute(req)
+            val resp = runCatching { YoutubeDL.getInstance().execute(req) }.getOrElse { err ->
+                if (isInstagramStoryUrl(url)) {
+                    error("Instagram Stories usually require sign-in cookies. Try a public Reel or Post link.")
+                }
+                throw err
+            }
             val obj = JSONObject(resp.out)
 
             val videos = mutableListOf<VideoFormatOption>()
             val audios = mutableListOf<AudioFormatOption>()
-            val formats = obj.optJSONArray("formats") ?: JSONArray()
+            val formats = JSONArray().also { merged ->
+                val top = obj.optJSONArray("formats")
+                if (top != null && top.length() > 0) {
+                    for (i in 0 until top.length()) merged.put(top.get(i))
+                } else {
+                    val entries = obj.optJSONArray("entries")
+                    if (entries != null) {
+                        for (i in 0 until entries.length()) {
+                            val e = entries.optJSONObject(i) ?: continue
+                            val ef = e.optJSONArray("formats")
+                            if (ef != null && ef.length() > 0) {
+                                for (j in 0 until ef.length()) merged.put(ef.get(j))
+                            } else if (e.optString("url").isNotBlank()) {
+                                merged.put(e)
+                            }
+                        }
+                    }
+                }
+            }
             for (i in 0 until formats.length()) {
                 val f = formats.optJSONObject(i) ?: continue
                 val ext = f.optString("ext", "mp4").lowercase()
@@ -242,6 +270,7 @@ class LocalAndroidEngine(
                 thumbnailUrl = obj.optString("thumbnail").takeIf { it.isNotBlank() && it != "null" }
                     ?: deriveYouTubeThumbnail(url),
                 chaptersCount = obj.optJSONArray("chapters")?.length() ?: 0,
+                platform = detectPlatform(url),
                 videos = videos,
                 audios = audios,
                 subtitles = subtitles,
@@ -316,9 +345,11 @@ class LocalAndroidEngine(
                 val req = YoutubeDLRequest(job.url)
                     .addOption("-o", "${outDir.absolutePath}/%(title)s [%(id)s].%(ext)s")
                     .addOption("--no-mtime")
-                    .addOption("--no-playlist")
                     .addOption("--newline")
                     .addOption("--print", "after_move:filepath")
+                if (!isInstagramCarouselUrl(job.url)) {
+                    req.addOption("--no-playlist")
+                }
                 applyProxy(req)
 
                 if (draft.outputMode == OutputMode.AUDIO_ONLY || draft.effectiveQualitySpec == "mp3") {
@@ -451,7 +482,7 @@ class LocalAndroidEngine(
         val ver = if (ensureReady()) runCatching { YoutubeDL.getInstance().version(context) }.getOrNull() else null
         val pkgVer = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.2.1"
+        }.getOrNull() ?: "1.3.0"
         UpdateStatus(
             appVersion = pkgVer,
             engineVersion = ver,

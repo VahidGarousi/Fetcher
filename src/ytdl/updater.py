@@ -34,7 +34,7 @@ import httpx
 
 from ytdl.paths import resolve_paths
 
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.3.0"
 GITHUB_REPO = "VahidGarousi/Fetchly"
 YTDLP_GITHUB_REPO = "yt-dlp/yt-dlp"
 PACK_FORMAT = "fetchly-pack-v1"
@@ -1114,6 +1114,7 @@ def detect_media_environment(*, runner: RunnerFn | None = None) -> dict[str, Any
     has_mpv = shutil.which("mpv") is not None
     has_av1 = _ffmpeg_supports_av1(runner=runner)
     has_secretstorage = os.name != "posix" or _python_has_secretstorage()
+    has_gallery_dl = shutil.which("gallery-dl") is not None
 
     def _entry(comp_id: str, label: str, installed: bool, reason: str) -> dict[str, Any]:
         pkg = _package_name_for(comp_id, manager)
@@ -1152,6 +1153,12 @@ def detect_media_environment(*, runner: RunnerFn | None = None) -> dict[str, Any
             "Keyring cookies (secretstorage)",
             has_secretstorage,
             "Lets yt-dlp read Chrome/Chromium/Brave sign-in cookies from your Linux keyring.",
+        ),
+        _entry(
+            "gallery-dl",
+            "Instagram images (gallery-dl)",
+            has_gallery_dl,
+            "Optional helper for single-photo & mixed-carousel Instagram posts.",
         ),
     ]
     return {

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Fetchly — Download for Linux, macOS, Android & CLI</title>
-  <meta name="description" content="Calm, fast, open-source YouTube & media downloader with smart format picking, playlist batching, in-app GitHub updates, and privacy-first bug reporting." />
+  <title>Fetchly — Download for Windows, Linux, macOS, Android &amp; CLI</title>
+  <meta name="description" content="Calm, fast, open-source YouTube, Instagram, TikTok &amp; media downloader with smart format picking, playlist batching, crash-safe in-app updates, and standalone Android support." />
   <style>
     :root {
       --bg: #0c0f16;
@@ -95,10 +95,10 @@
     </header>
 
     <section class="hero">
-      <div class="pill">Open Source · MIT License · v1.2.1</div>
-      <h1>Save YouTube videos & playlists<br/>without the hassle.</h1>
+      <div class="pill">Open Source · MIT License · v1.3.0</div>
+      <h1>Save YouTube, Instagram &amp; videos<br/>without the hassle.</h1>
       <p class="lead">
-        Smart format &amp; codec picking, playlist batching, in-app GitHub updates, one-confirm keyring/codec setup, and privacy-first bug reporting — across Desktop, Android, and CLI.
+        Smart format &amp; codec picking, Reels/photos/carousels, crash-safe in-app GitHub updates, standalone Android APK, and privacy-first bug reporting — across Windows, Linux, macOS, Android, and CLI.
       </p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/VahidGarousi/Fetchly/releases/latest">↓ Download Latest Release</a>
@@ -107,6 +107,12 @@
     </section>
 
     <section class="grid">
+      <div class="card">
+        <h3>Windows <span class="tag">.exe / .msi / .zip</span></h3>
+        <p>Download <code>Fetchly-1.3.0.exe</code> (or <code>.msi</code> / portable <code>.zip</code>), install Python/uv/ffmpeg, and run:</p>
+        <pre>winget install Gyan.FFmpeg
+uv tool install git+https://github.com/VahidGarousi/Fetchly.git</pre>
+      </div>
       <div class="card">
         <h3>Ubuntu / Pop!_OS <span class="tag">.deb</span></h3>
         <p>Download <code>fetchly_*.deb</code> from the latest GitHub Release and install:</p>
@@ -121,12 +127,12 @@
       <div class="card">
         <h3>macOS <span class="tag">.dmg</span></h3>
         <p>Open <code>Fetchly-*.dmg</code> and drag Fetchly into Applications.</p>
-        <pre>open Fetchly-1.2.1.dmg</pre>
+        <pre>open Fetchly-1.3.0.dmg</pre>
       </div>
       <div class="card">
-        <h3>Android <span class="tag">.apk</span></h3>
-        <p>Install the companion APK and point Settings → Daemon address to your PC:</p>
-        <pre>ytdl daemon --tcp 0.0.0.0:47890</pre>
+        <h3>Android <span class="tag">standalone .apk</span></h3>
+        <p>Runs completely on-device with embedded Python, <code>yt-dlp</code> &amp; <code>ffmpeg</code> — no PC required:</p>
+        <pre>Install androidApp-debug.apk → saves to Downloads/Fetchly/</pre>
       </div>
       <div class="card">
         <h3>Interactive CLI <span class="tag">gum</span></h3>

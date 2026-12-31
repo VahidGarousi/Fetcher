@@ -165,7 +165,7 @@ object AppSelfUpdater {
         cancelled.set(true)
     }
 
-    fun installedVersion(fallback: String = "1.2.1"): String {
+    fun installedVersion(fallback: String = "1.3.0"): String {
         val prop = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() }
             ?: System.getProperty("fetchly.app.version")?.takeIf { it.isNotBlank() }
         if (prop != null) return prop.removePrefix("v").removePrefix("V")

@@ -223,6 +223,24 @@ class DownloaderReducerTest {
     }
 
     @Test
+    fun detectsPlatformsAndInstagramKinds() {
+        assertEquals("youtube", dev.ytdl.shared.model.detectPlatform("https://www.youtube.com/watch?v=abc"))
+        assertEquals("instagram", dev.ytdl.shared.model.detectPlatform("https://www.instagram.com/reel/C12345/"))
+        assertEquals("instagram", dev.ytdl.shared.model.detectPlatform("https://instagr.am/p/C98765/"))
+        assertEquals("tiktok", dev.ytdl.shared.model.detectPlatform("https://vm.tiktok.com/abc/"))
+        assertEquals("twitter", dev.ytdl.shared.model.detectPlatform("https://x.com/user/status/123"))
+        assertEquals("reddit", dev.ytdl.shared.model.detectPlatform("https://www.reddit.com/r/kotlin/"))
+        assertEquals("generic", dev.ytdl.shared.model.detectPlatform("https://example.com/file.mp4"))
+
+        assertEquals("Instagram", dev.ytdl.shared.model.platformDisplayLabel("instagram"))
+        assertEquals("X", dev.ytdl.shared.model.platformDisplayLabel("twitter"))
+        assertTrue(dev.ytdl.shared.model.isInstagramCarouselUrl("https://www.instagram.com/p/ABC/"))
+        assertFalse(dev.ytdl.shared.model.isInstagramCarouselUrl("https://www.instagram.com/reel/ABC/"))
+        assertTrue(dev.ytdl.shared.model.isInstagramStoryUrl("https://www.instagram.com/stories/user/123/"))
+        assertTrue(dev.ytdl.shared.model.isInstagramStoryUrl("https://www.instagram.com/stories/highlights/456/"))
+    }
+
+    @Test
     fun tracksUpdatesReceiptsCookiesAndErrorDiagnosis() {
         var state = DownloaderState()
         val update = UpdateStatus(

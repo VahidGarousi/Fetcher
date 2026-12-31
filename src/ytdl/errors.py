@@ -57,6 +57,10 @@ def classify_ytdlp_error(stderr: str, *, backend: str = "yt-dlp") -> BackendErro
             "login required",
             "please sign in",
             "members-only",
+            "instagram sent an empty media response",
+            "empty media response",
+            "requested content is not available",
+            "inappropriate",
         )
     ):
         return AuthRequiredError(text, backend=backend)
@@ -79,7 +83,7 @@ def classify_ytdlp_error(stderr: str, *, backend: str = "yt-dlp") -> BackendErro
         )
     ):
         return VideoUnavailableError(text, backend=backend)
-    if any(token in lowered for token in ("http error 429", "too many requests", "rate limit")):
+    if any(token in lowered for token in ("http error 429", "too many requests", "rate limit", "rate-limit reached")):
         return RateLimitedError(text, backend=backend)
     if any(
         token in lowered

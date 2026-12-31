@@ -25,9 +25,10 @@ CATEGORY_EXTENSIONS: dict[str, set[str]] = {
     "video": {".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".m4v"},
     "audio": {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac"},
     "subtitles": {".srt", ".vtt", ".ass", ".ssa", ".txt"},
+    "images": {".jpg", ".jpeg", ".png", ".webp", ".heic", ".gif"},
 }
 
-ALL_CATEGORIES = ("video", "audio", "subtitles", "playlists")
+ALL_CATEGORIES = ("video", "audio", "subtitles", "playlists", "images")
 
 
 def classify_category(filename_or_url: str) -> str:

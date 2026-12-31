@@ -6,6 +6,7 @@ import dev.ytdl.shared.model.AudioFormatOption
 import dev.ytdl.shared.model.DaemonRpcException
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
+import dev.ytdl.shared.model.ImageAssetOption
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.MediaComponentInfo
 import dev.ytdl.shared.model.MediaEnvStatus
@@ -20,6 +21,7 @@ import dev.ytdl.shared.model.UpdateReceipt
 import dev.ytdl.shared.model.UpdateStatus
 import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
+import dev.ytdl.shared.model.detectPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
@@ -141,7 +143,7 @@ class UnixSocketEngine(
     private fun parseUpdateStatus(map: Map<String, Any?>): UpdateStatus {
         val packs = (map["installed_packs"] as? List<Any?>).orEmpty()
         return UpdateStatus(
-            appVersion = (map["app_version"] as? String) ?: "1.2.1",
+            appVersion = (map["app_version"] as? String) ?: "1.3.0",
             appLatest = map["app_latest"] as? String,
             appUpdateAvailable = (map["app_update_available"] as? Boolean) ?: false,
             appReleaseUrl = (map["app_release_url"] as? String) ?: "https://github.com/VahidGarousi/Fetchly/releases",
@@ -240,6 +242,17 @@ class UnixSocketEngine(
                 isAuto = (s["is_auto"] as? Boolean) ?: false,
             )
         }
+        val images = ((map["images"] as? List<Any?>) ?: emptyList()).mapNotNull { raw ->
+            val im = raw as? Map<String, Any?> ?: return@mapNotNull null
+            val imUrl = im["url"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            ImageAssetOption(
+                url = imUrl,
+                ext = im["ext"]?.toString() ?: "jpg",
+                width = (im["width"] as? Number)?.toInt(),
+                height = (im["height"] as? Number)?.toInt(),
+                index = (im["index"] as? Number)?.toInt() ?: 1,
+            )
+        }
         val chapters = (map["chapters"] as? List<Any?>) ?: emptyList()
         return ResolvedMedia(
             videoId = map["video_id"]?.toString().orEmpty(),
@@ -249,8 +262,10 @@ class UnixSocketEngine(
             durationSeconds = (map["duration_seconds"] as? Number)?.toInt(),
             thumbnailUrl = (map["thumbnail_url"] as? String)?.takeIf { it.isNotBlank() } ?: deriveYouTubeThumbnail(url),
             chaptersCount = chapters.size,
+            platform = (map["platform"] as? String)?.takeIf { it.isNotBlank() } ?: detectPlatform(url),
             videos = videos,
             audios = audios,
+            images = images,
             subtitles = subtitles,
         )
     }
@@ -309,7 +324,10 @@ class UnixSocketEngine(
             .filter { it.isNotEmpty() }
             .joinToString(",") { escapeJson(it) }
         val mediaIdJson = draft.mediaId?.let(::escapeJson) ?: "null"
-        val params = """{"url":${escapeJson(draft.url)},"title":${escapeJson(draft.title)},"media_id":$mediaIdJson,"quality":${escapeJson(draft.effectiveQualitySpec)},"ranking_profile":${escapeJson(draft.rankingProfile.wireName)},"output_mode":${escapeJson(draft.outputMode.wireName)},"sub_langs":[$langs],"dual_subs":${draft.dualSubs},"embed_subs":${draft.embedSubs},"embed_chapters":${draft.embedChapters},"sub_bom":${draft.subBom}}"""
+        val isImageJob = draft.resolvedMedia?.let { it.images.isNotEmpty() && it.videos.isEmpty() } == true
+        val effectiveQuality = if (isImageJob) "images" else draft.effectiveQualitySpec
+        val categoryPart = if (isImageJob) ""","category":"images"""" else ""
+        val params = """{"url":${escapeJson(draft.url)},"title":${escapeJson(draft.title)},"media_id":$mediaIdJson,"quality":${escapeJson(effectiveQuality)}$categoryPart,"ranking_profile":${escapeJson(draft.rankingProfile.wireName)},"output_mode":${escapeJson(draft.outputMode.wireName)},"sub_langs":[$langs],"dual_subs":${draft.dualSubs},"embed_subs":${draft.embedSubs},"embed_chapters":${draft.embedChapters},"sub_bom":${draft.subBom}}"""
         val map = requireOkResult(rpc("add_job", params)) as Map<String, Any?>
         return parseJob(map)
     }

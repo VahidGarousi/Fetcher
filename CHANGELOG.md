@@ -5,6 +5,17 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-31
+
+### Added
+- **Multi-platform & Instagram downloader (`src/ytdl/platforms.py`):** Supports YouTube, Instagram (Reels, video posts, image posts, carousels, and honest cookie prompt for Stories/Highlights), TikTok, X (Twitter), Reddit, Pinterest, Twitch, SoundCloud, and generic `yt-dlp` links.
+- **`Images` category & direct image download:** Added `"images"` category (`jpg`, `jpeg`, `png`, `webp`, `heic`, `gif`), optional `gallery-dl` extractor in **Updates → Playback & Codecs**, and direct no-ffmpeg download path in `QueueWorker`.
+- **Platform UI polish:** Replaced hardcoded `YouTube` pill in Smart Fetch with live platform label, added **Images** filter chip, image count pill, and updated EN/FA paste placeholders.
+
+### Fixed
+- Detached desktop self-update restart via `setsid` + delay and stopped trusting stale daemon `app_version` over the desktop binary's own version (`77fb45f`).
+- Updated all repository URLs to `VahidGarousi/Fetchly` (`5b0533a`).
+
 ## [1.2.1] - 2026-12-31
 
 ### Fixed

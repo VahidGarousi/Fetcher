@@ -7,6 +7,7 @@ import dev.ytdl.shared.model.AudioFormatOption
 import dev.ytdl.shared.model.DaemonRpcException
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
+import dev.ytdl.shared.model.ImageAssetOption
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.MediaComponentInfo
 import dev.ytdl.shared.model.MediaEnvStatus
@@ -21,6 +22,7 @@ import dev.ytdl.shared.model.UpdateReceipt
 import dev.ytdl.shared.model.UpdateStatus
 import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
+import dev.ytdl.shared.model.detectPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -90,7 +92,7 @@ class TcpDaemonEngine(
     }
 
     private fun parseUpdateStatus(obj: JSONObject): UpdateStatus = UpdateStatus(
-        appVersion = obj.optString("app_version", "1.2.1"),
+        appVersion = obj.optString("app_version", "1.3.0"),
         appLatest = obj.optString("app_latest").takeIf { it.isNotBlank() && it != "null" },
         appUpdateAvailable = obj.optBoolean("app_update_available", false),
         appReleaseUrl = obj.optString("app_release_url", "https://github.com/VahidGarousi/Fetchly/releases"),
@@ -206,6 +208,22 @@ class TcpDaemonEngine(
                     )
                 }
             }
+            val images = buildList {
+                val arr = obj.optJSONArray("images") ?: return@buildList
+                for (i in 0 until arr.length()) {
+                    val im = arr.optJSONObject(i) ?: continue
+                    val imUrl = im.optString("url").takeIf { it.isNotBlank() } ?: continue
+                    add(
+                        ImageAssetOption(
+                            url = imUrl,
+                            ext = im.optString("ext", "jpg"),
+                            width = if (im.isNull("width")) null else im.optInt("width"),
+                            height = if (im.isNull("height")) null else im.optInt("height"),
+                            index = im.optInt("index", i + 1),
+                        )
+                    )
+                }
+            }
             ResolvedMedia(
                 videoId = obj.optString("video_id"),
                 title = obj.optString("title", url),
@@ -214,8 +232,10 @@ class TcpDaemonEngine(
                 durationSeconds = if (obj.isNull("duration_seconds")) null else obj.optInt("duration_seconds"),
                 thumbnailUrl = obj.optString("thumbnail_url").takeIf { it.isNotBlank() } ?: deriveYouTubeThumbnail(url),
                 chaptersCount = obj.optJSONArray("chapters")?.length() ?: obj.optInt("chapters_count", 0),
+                platform = obj.optString("platform").takeIf { it.isNotBlank() } ?: detectPlatform(url),
                 videos = videos,
                 audios = audios,
+                images = images,
                 subtitles = subtitles,
             )
         }

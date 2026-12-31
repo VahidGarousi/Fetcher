@@ -23,6 +23,7 @@ enum class DownloadCategory(val wireName: String) {
     ALL("all"),
     VIDEO("video"),
     AUDIO("audio"),
+    IMAGES("images"),
     SUBTITLES("subtitles"),
     PLAYLISTS("playlists"),
 }
@@ -74,6 +75,46 @@ fun isPlaylistUrl(url: String): Boolean {
     val lowered = url.trim().lowercase()
     return lowered.contains("/playlist") ||
         (lowered.contains("list=") && !Regex("""[?&]v=""").containsMatchIn(lowered))
+}
+
+fun detectPlatform(url: String): String {
+    val lowered = url.trim().lowercase()
+    val host = Regex("""^https?://([^/?#]+)""").find(lowered)?.groupValues?.get(1).orEmpty()
+    return when {
+        host.contains("youtube.com") || host == "youtu.be" -> "youtube"
+        host.contains("instagram.com") || host.contains("instagr.am") -> "instagram"
+        host.contains("tiktok.com") -> "tiktok"
+        host == "x.com" || host.endsWith(".x.com") || host.contains("twitter.com") -> "twitter"
+        host.contains("reddit.com") || host == "redd.it" || host == "v.redd.it" -> "reddit"
+        host.contains("pinterest.com") || host == "pin.it" -> "pinterest"
+        host.contains("twitch.tv") -> "twitch"
+        host.contains("soundcloud.com") -> "soundcloud"
+        else -> "generic"
+    }
+}
+
+fun platformDisplayLabel(platform: String): String = when (platform.lowercase()) {
+    "youtube" -> "YouTube"
+    "instagram" -> "Instagram"
+    "tiktok" -> "TikTok"
+    "twitter" -> "X"
+    "reddit" -> "Reddit"
+    "pinterest" -> "Pinterest"
+    "twitch" -> "Twitch"
+    "soundcloud" -> "SoundCloud"
+    else -> "Link"
+}
+
+fun isInstagramCarouselUrl(url: String): Boolean {
+    if (detectPlatform(url) != "instagram") return false
+    val path = url.trim().lowercase().substringAfter("://").substringAfter("/", "").substringBefore("?")
+    return path.startsWith("p/") || path.startsWith("tv/")
+}
+
+fun isInstagramStoryUrl(url: String): Boolean {
+    if (detectPlatform(url) != "instagram") return false
+    val path = url.trim().lowercase().substringAfter("://").substringAfter("/", "").substringBefore("?")
+    return path.startsWith("stories/")
 }
 
 private fun videoCodecRank(family: String?, profile: RankingProfile): Int = when (family?.lowercase()) {
@@ -228,6 +269,14 @@ data class SubtitleOption(
     val isAuto: Boolean = false,
 )
 
+data class ImageAssetOption(
+    val url: String,
+    val ext: String = "jpg",
+    val width: Int? = null,
+    val height: Int? = null,
+    val index: Int = 1,
+)
+
 data class ResolvedMedia(
     val videoId: String,
     val title: String,
@@ -236,8 +285,10 @@ data class ResolvedMedia(
     val durationSeconds: Int? = null,
     val thumbnailUrl: String? = null,
     val chaptersCount: Int = 0,
+    val platform: String = "generic",
     val videos: List<VideoFormatOption> = emptyList(),
     val audios: List<AudioFormatOption> = emptyList(),
+    val images: List<ImageAssetOption> = emptyList(),
     val subtitles: List<SubtitleOption> = emptyList(),
 )
 
@@ -517,7 +568,7 @@ data class AppUpdateProgress(
 }
 
 data class UpdateStatus(
-    val appVersion: String = "1.2.1",
+    val appVersion: String = "1.3.0",
     val appLatest: String? = null,
     val appUpdateAvailable: Boolean = false,
     val appReleaseUrl: String = "https://github.com/VahidGarousi/Fetchly/releases",

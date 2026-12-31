@@ -40,14 +40,8 @@ Download `Fetchly-*.exe` (or `Fetchly-*.msi` / portable `Fetchly-windows-x86_64.
    ```
 3. Launch **Fetchly** — it connects to the local engine over `127.0.0.1:47890` and starts `ytdl daemon --tcp 127.0.0.1:47890` automatically.
 
-### Android (Companion App)
-Download `androidApp-debug.apk` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest):
-1. Enable installing apps from unknown sources and install the APK.
-2. On your PC, run the daemon over LAN TCP:
-   ```bash
-   ytdl daemon --tcp 0.0.0.0:47890
-   ```
-3. In Fetchly Android → **Settings → Daemon address**, enter `<YOUR_PC_IP>:47890` (defaults to `10.0.2.2:47890` for Android Emulator) and restart the app.
+### Android (Standalone App)
+Download `androidApp-debug.apk` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest), enable installing apps from unknown sources, and install it. Fetchly Android embeds Python, `yt-dlp`, and `ffmpeg` directly inside the APK — no PC or daemon required. Downloads are saved directly to `Downloads/Fetchly/`.
 
 ### Interactive CLI (`fetchly` — Omarchy-style with `gum`)
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/) (plus `yt-dlp` and `ffmpeg`):
