@@ -4,7 +4,6 @@ import dev.ytdl.shared.model.AppLanguage
 import dev.ytdl.shared.model.AppSettings
 import dev.ytdl.shared.model.PostAction
 import dev.ytdl.shared.model.ThemeMode
-import dev.ytdl.shared.model.ThemePreset
 import java.io.File
 import java.util.Properties
 
@@ -27,7 +26,6 @@ object UiPrefs {
             AppSettings(
                 language = AppLanguage.entries.firstOrNull { it.code == props.getProperty("language") } ?: AppLanguage.SYSTEM,
                 usePersianDigits = props.getProperty("usePersianDigits")?.toBoolean() ?: false,
-                themePreset = ThemePreset.entries.firstOrNull { it.wireName == props.getProperty("themePreset") } ?: ThemePreset.FETCHLY,
                 themeMode = ThemeMode.entries.firstOrNull { it.wireName == props.getProperty("themeMode") } ?: ThemeMode.DARK,
                 speedLimitKbps = props.getProperty("speedLimitKbps")?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                 postAction = PostAction.entries.firstOrNull { it.wireName == props.getProperty("postAction") } ?: PostAction.NOTIFY,
@@ -42,7 +40,6 @@ object UiPrefs {
             val props = Properties().apply {
                 setProperty("language", settings.language.code)
                 setProperty("usePersianDigits", settings.usePersianDigits.toString())
-                setProperty("themePreset", settings.themePreset.wireName)
                 setProperty("themeMode", settings.themeMode.wireName)
                 setProperty("speedLimitKbps", settings.speedLimitKbps.toString())
                 setProperty("postAction", settings.postAction.wireName)

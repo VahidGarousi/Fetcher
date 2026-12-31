@@ -11,8 +11,21 @@ import time
 from typing import Any
 
 from ytdl.backends import build_backends
-from ytdl.config import load_config, resolve_download_stem
+from ytdl.config import load_config, resolve_download_stem, save_config
 from ytdl.downloader import ResumableDownloader
+from ytdl.updater import (
+    check_updates,
+    detect_media_environment,
+    diagnose_error,
+    get_local_engine_info,
+    install_engine_pack,
+    install_media_component,
+    probe_video_codec,
+    run_updates,
+    update_engine,
+)
+
+_ALLOWED_BROWSERS = {"", "chrome", "firefox", "chromium", "brave", "edge", "safari", "opera", "vivaldi"}
 from ytdl.media import MediaMetadata, SubtitleInput, process_outputs
 from ytdl.models import ResolvedStream
 from ytdl.paths import resolve_paths
@@ -71,9 +84,29 @@ class DaemonService:
         except KeyError as exc:
             return {"id": req_id, "ok": False, "error": f"Not found: {exc}"}
         except (ValueError, RuntimeError) as exc:
-            return {"id": req_id, "ok": False, "error": str(exc)}
+            msg = str(exc)
+            diag = diagnose_error(msg)
+            return {
+                "id": req_id,
+                "ok": False,
+                "error": msg,
+                "error_kind": diag["kind"],
+                "error_hint": diag["hint"],
+                "suggest_engine_update": diag["suggest_engine_update"],
+                "suggest_cookies": diag["suggest_cookies"],
+            }
         except Exception as exc:  # pragma: no cover - safety boundary
-            return {"id": req_id, "ok": False, "error": f"Internal error: {exc}"}
+            msg = f"Internal error: {exc}"
+            diag = diagnose_error(msg)
+            return {
+                "id": req_id,
+                "ok": False,
+                "error": msg,
+                "error_kind": diag["kind"],
+                "error_hint": diag["hint"],
+                "suggest_engine_update": diag["suggest_engine_update"],
+                "suggest_cookies": diag["suggest_cookies"],
+            }
 
     def _dispatch(self, method: str, params: dict[str, Any]) -> Any:
         if method == "ping":
@@ -104,7 +137,7 @@ class DaemonService:
                 output_dir=output_dir,
                 quality=str(params.get("quality") or cfg.default_quality),
                 output_mode=str(params.get("output_mode") or cfg.default_output_mode),
-                ranking_profile=str(params.get("ranking_profile") or "quality"),
+                ranking_profile=str(params.get("ranking_profile") or "compatibility"),
                 mp3_bitrate_kbps=int(params.get("mp3_bitrate_kbps") or cfg.default_mp3_bitrate),
                 sub_langs=tuple(str(s) for s in sub_langs_raw),
                 sub_format=str(params.get("sub_format") or "srt"),
@@ -152,9 +185,9 @@ class DaemonService:
             url = str(params.get("url") or "").strip()
             if not url:
                 raise ValueError("url is required")
-            profile = str(params.get("ranking_profile") or "quality")
+            profile = str(params.get("ranking_profile") or "compatibility")
             if profile not in {"quality", "compatibility"}:
-                profile = "quality"
+                profile = "compatibility"
             cfg = load_config()
             backend = build_backends(cfg.to_registry_config())[0]
             info = backend.resolve(url)
@@ -245,6 +278,73 @@ class DaemonService:
                 "count": 1,
             }
 
+        if method == "get_engine_info":
+            cfg = load_config()
+            return get_local_engine_info(cookies_from_browser=cfg.cookies_from_browser)
+
+        if method == "check_updates":
+            cfg = load_config()
+            settings = self.store.get_settings()
+            use_proxy = bool(params.get("use_proxy", False))
+            proxy_url = str(params.get("proxy_url") or settings.get("proxy_url") or "").strip() if use_proxy else None
+            return check_updates(
+                cookies_from_browser=cfg.cookies_from_browser,
+                app_prerelease=bool(params.get("app_prerelease", False)),
+                engine_prerelease=bool(params.get("engine_prerelease", False)),
+                check_app=bool(params.get("check_app", True)),
+                check_engine=bool(params.get("check_engine", True)),
+                check_packs=bool(params.get("check_packs", True)),
+                proxy_url=proxy_url or None,
+            )
+
+        if method == "run_updates":
+            cfg = load_config()
+            settings = self.store.get_settings()
+            use_proxy = bool(params.get("use_proxy", False))
+            proxy_url = str(params.get("proxy_url") or settings.get("proxy_url") or "").strip() if use_proxy else None
+            return run_updates(
+                check_app=bool(params.get("check_app", True)),
+                app_prerelease=bool(params.get("app_prerelease", False)),
+                check_engine=bool(params.get("check_engine", True)),
+                engine_prerelease=bool(params.get("engine_prerelease", False)),
+                check_packs=bool(params.get("check_packs", True)),
+                install=bool(params.get("install", False)),
+                proxy_url=proxy_url or None,
+                cookies_from_browser=cfg.cookies_from_browser,
+            )
+
+        if method == "update_engine":
+            return update_engine()
+
+        if method == "install_engine_pack":
+            pack_path = str(params.get("pack_path") or "").strip()
+            pub_key_path = str(params.get("public_key_path") or "").strip()
+            if not pack_path or not pub_key_path:
+                raise ValueError("pack_path and public_key_path are required")
+            return install_engine_pack(Path(pack_path), Path(pub_key_path))
+
+        if method == "set_browser_cookies":
+            browser = str(params.get("browser") or "").strip().lower()
+            if browser not in _ALLOWED_BROWSERS:
+                raise ValueError(f"Unsupported browser for cookies: {browser!r}")
+            cfg = load_config().with_overrides(cookies_from_browser=browser)
+            save_config(cfg)
+            return {"cookies_from_browser": cfg.cookies_from_browser or ""}
+
+        if method == "check_media_env":
+            return detect_media_environment()
+
+        if method == "probe_media_codec":
+            path = str(params.get("path") or "").strip()
+            if not path:
+                raise ValueError("path is required")
+            return probe_video_codec(path)
+
+        if method == "install_media_component":
+            comp = str(params.get("id") or "").strip()
+            confirmed = bool(params.get("confirmed", False))
+            return install_media_component(comp, confirmed=confirmed)
+
         if method == "shutdown_daemon":
             self._stop_event.set()
             return {"stopping": True}
@@ -326,7 +426,7 @@ def _resolve_job_selection(info: Any, job: QueuedJob) -> FormatSelection:
                 mp3_bitrate_kbps=job.mp3_bitrate_kbps,
                 label="Custom",
             )
-    profile = job.ranking_profile if job.ranking_profile in {"quality", "compatibility"} else "quality"
+    profile = job.ranking_profile if job.ranking_profile in {"quality", "compatibility"} else "compatibility"
     preset = "audio-copy" if mode == "audio_copy" else ("mp3" if mode == "audio_only" else job.quality)
     return select_by_preset(
         info,

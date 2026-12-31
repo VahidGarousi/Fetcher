@@ -2,6 +2,7 @@ package dev.ytdl.shared.mvi
 
 import dev.ytdl.shared.engine.DownloaderEngine
 import dev.ytdl.shared.model.AddJobDraft
+import dev.ytdl.shared.model.DaemonRpcException
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.isPlaylistUrl
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,8 @@ class DownloaderStore(
         handleSideEffects(intent)
     }
 
+    private var updatesCheckedOnce = false
+
     private fun handleSideEffects(intent: DownloaderIntent) {
         when (intent) {
             DownloaderIntent.Refresh -> launchLoadJobs()
@@ -40,6 +43,12 @@ class DownloaderStore(
             DownloaderIntent.FetchUrl -> launchFetchUrl()
             DownloaderIntent.SubmitDraft -> launchAddJob()
             DownloaderIntent.SubmitPlaylist -> launchAddPlaylist()
+            DownloaderIntent.CheckUpdates -> launchCheckUpdates()
+            is DownloaderIntent.RunUpdates -> launchRunUpdates(intent.install)
+            DownloaderIntent.UpdateEngine -> launchRunUpdates(install = true)
+            is DownloaderIntent.SetBrowserCookies -> launchSetBrowserCookies(intent.browser)
+            DownloaderIntent.CheckMediaEnv -> launchCheckMediaEnv()
+            is DownloaderIntent.ConfirmCodecInstall -> launchInstallMediaComponent(intent.component.id)
             is DownloaderIntent.PauseJob -> launchJobAction { engine.pauseJob(intent.jobId) }
             is DownloaderIntent.ResumeJob -> launchJobAction { engine.resumeJob(intent.jobId) }
             is DownloaderIntent.CancelJob -> launchJobAction { engine.cancelJob(intent.jobId) }
@@ -96,6 +105,11 @@ class DownloaderStore(
                 ok to jobs
             }.onSuccess { (connected, jobs) ->
                 dispatch(DownloaderIntent.JobsLoaded(jobs = jobs, connected = connected))
+                if (connected && !updatesCheckedOnce) {
+                    updatesCheckedOnce = true
+                    launchCheckUpdates(silent = true)
+                    launchCheckMediaEnv()
+                }
             }.onFailure { err ->
                 dispatch(DownloaderIntent.EngineFailed(err.message ?: "Service unreachable"))
             }
@@ -111,7 +125,21 @@ class DownloaderStore(
         scope.launch {
             runCatching { engine.resolveUrl(draft.url.trim(), draft.rankingProfile) }
                 .onSuccess { media -> dispatch(DownloaderIntent.UrlResolved(media)) }
-                .onFailure { err -> dispatch(DownloaderIntent.FetchFailed(err.message ?: "Couldn't check this link")) }
+                .onFailure { err ->
+                    if (err is DaemonRpcException) {
+                        dispatch(
+                            DownloaderIntent.FetchFailed(
+                                message = err.message ?: "Couldn't check this link",
+                                errorKind = err.errorKind,
+                                errorHint = err.errorHint,
+                                suggestEngineUpdate = err.suggestEngineUpdate,
+                                suggestCookies = err.suggestCookies,
+                            )
+                        )
+                    } else {
+                        dispatch(DownloaderIntent.FetchFailed(err.message ?: "Couldn't check this link"))
+                    }
+                }
         }
     }
 
@@ -201,6 +229,109 @@ class DownloaderStore(
             runCatching { engine.updateSettings(settings) }
                 .onFailure { err ->
                     _effects.tryEmit(DownloaderEffect.ShowMessage(err.message ?: "Failed to save settings"))
+                }
+        }
+    }
+
+    private fun launchCheckUpdates(silent: Boolean = false) {
+        scope.launch {
+            runCatching { engine.checkUpdates() }
+                .onSuccess { status -> dispatch(DownloaderIntent.UpdatesLoaded(status)) }
+                .onFailure { err ->
+                    if (silent) {
+                        runCatching { engine.getEngineInfo() }
+                            .onSuccess { dispatch(DownloaderIntent.UpdatesLoaded(it)) }
+                            .onFailure { dispatch(DownloaderIntent.UpdatesLoaded(_state.value.updateStatus)) }
+                    } else {
+                        dispatch(
+                            DownloaderIntent.UpdatesLoaded(
+                                _state.value.updateStatus.copy(checkError = err.message ?: "Update check failed")
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun launchRunUpdates(install: Boolean) {
+        val prefs = _state.value.updatePrefs
+        val proxyUrl = _state.value.settings.proxyUrl
+        scope.launch {
+            runCatching { engine.runUpdates(prefs, install = install, proxyUrl = proxyUrl) }
+                .onSuccess { status -> dispatch(DownloaderIntent.UpdatesLoaded(status)) }
+                .onFailure { err ->
+                    dispatch(
+                        DownloaderIntent.UpdatesLoaded(
+                            _state.value.updateStatus.copy(
+                                checkError = err.message ?: "Update failed",
+                                engineStatusText = err.message ?: "Update failed",
+                            )
+                        )
+                    )
+                }
+        }
+    }
+
+    private fun launchUpdateEngine() {
+        scope.launch {
+            runCatching { engine.updateEngine() }
+                .onSuccess { receipt ->
+                    dispatch(DownloaderIntent.EngineUpdateFinished(receipt))
+                    runCatching { engine.checkUpdates() }
+                        .onSuccess { dispatch(DownloaderIntent.UpdatesLoaded(it)) }
+                }
+                .onFailure { err ->
+                    dispatch(
+                        DownloaderIntent.EngineUpdateFinished(
+                            dev.ytdl.shared.model.UpdateReceipt(
+                                status = "failed",
+                                message = err.message ?: "Engine update failed",
+                            )
+                        )
+                    )
+                }
+        }
+    }
+
+    private fun launchSetBrowserCookies(browser: String) {
+        scope.launch {
+            runCatching { engine.setBrowserCookies(browser) }
+                .onSuccess {
+                    dispatch(DownloaderIntent.BrowserCookiesSaved(browser))
+                    if (_state.value.addDialogOpen && _state.value.draft.url.isNotBlank() && _state.value.draft.suggestCookies) {
+                        dispatch(DownloaderIntent.FetchUrl)
+                    }
+                }
+                .onFailure { err ->
+                    dispatch(DownloaderIntent.ShowNotice(err.message ?: "Couldn't save browser cookie setting"))
+                }
+        }
+    }
+
+    private fun launchCheckMediaEnv() {
+        scope.launch {
+            runCatching { engine.checkMediaEnv() }
+                .onSuccess { env -> dispatch(DownloaderIntent.MediaEnvLoaded(env)) }
+        }
+    }
+
+    private fun launchInstallMediaComponent(id: String) {
+        scope.launch {
+            runCatching { engine.installMediaComponent(id, confirmed = true) }
+                .onSuccess { receipt ->
+                    dispatch(DownloaderIntent.CodecInstallFinished(receipt))
+                    launchCheckMediaEnv()
+                }
+                .onFailure { err ->
+                    dispatch(
+                        DownloaderIntent.CodecInstallFinished(
+                            dev.ytdl.shared.model.UpdateReceipt(
+                                status = "failed",
+                                target = "system:$id",
+                                message = err.message ?: "Install failed",
+                            )
+                        )
+                    )
                 }
         }
     }

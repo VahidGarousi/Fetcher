@@ -4,15 +4,21 @@ import dev.ytdl.shared.engine.DownloaderEngine
 import dev.ytdl.shared.model.AddJobDraft
 import dev.ytdl.shared.model.AppSettings
 import dev.ytdl.shared.model.AudioFormatOption
+import dev.ytdl.shared.model.DaemonRpcException
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
+import dev.ytdl.shared.model.MediaComponentInfo
+import dev.ytdl.shared.model.MediaEnvStatus
 import dev.ytdl.shared.model.OutputMode
 import dev.ytdl.shared.model.PlaylistDetails
 import dev.ytdl.shared.model.PlaylistItemDraft
 import dev.ytdl.shared.model.RankingProfile
 import dev.ytdl.shared.model.ResolvedMedia
 import dev.ytdl.shared.model.SubtitleOption
+import dev.ytdl.shared.model.UpdatePreferences
+import dev.ytdl.shared.model.UpdateReceipt
+import dev.ytdl.shared.model.UpdateStatus
 import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
 import kotlinx.coroutines.Dispatchers
@@ -58,10 +64,54 @@ class TcpDaemonEngine(
 
     private fun requireOk(resp: JSONObject): Any? {
         if (!resp.optBoolean("ok", false)) {
-            throw RuntimeException(resp.optString("error", "Daemon error"))
+            throw DaemonRpcException(
+                message = resp.optString("error", "Daemon error"),
+                errorKind = resp.optString("error_kind").takeIf { it.isNotBlank() },
+                errorHint = resp.optString("error_hint").takeIf { it.isNotBlank() },
+                suggestEngineUpdate = resp.optBoolean("suggest_engine_update", false),
+                suggestCookies = resp.optBoolean("suggest_cookies", false),
+            )
         }
         return resp.opt("result")
     }
+
+    private fun parseReceipt(obj: JSONObject?): UpdateReceipt? {
+        if (obj == null) return null
+        return UpdateReceipt(
+            operationId = obj.optString("operation_id"),
+            target = obj.optString("target"),
+            status = obj.optString("status"),
+            previousVersion = obj.optString("previous_version").takeIf { it.isNotBlank() },
+            newVersion = obj.optString("new_version").takeIf { it.isNotBlank() },
+            sha256 = obj.optString("sha256").takeIf { it.isNotBlank() },
+            message = obj.optString("message"),
+            completedAt = obj.optString("completed_at"),
+        )
+    }
+
+    private fun parseUpdateStatus(obj: JSONObject): UpdateStatus = UpdateStatus(
+        appVersion = obj.optString("app_version", "0.4.0"),
+        appLatest = obj.optString("app_latest").takeIf { it.isNotBlank() && it != "null" },
+        appUpdateAvailable = obj.optBoolean("app_update_available", false),
+        appReleaseUrl = obj.optString("app_release_url", "https://github.com/VahidGarousi/downloader/releases"),
+        appDownloadUrl = obj.optString("app_download_url", "https://github.com/VahidGarousi/downloader/releases"),
+        appReleaseNotes = obj.optString("app_release_notes"),
+        appStatusText = obj.optString("app_status_text"),
+        engineVersion = obj.optString("engine_version").takeIf { it.isNotBlank() && it != "null" },
+        engineLatest = obj.optString("engine_latest").takeIf { it.isNotBlank() && it != "null" },
+        engineUpdateAvailable = obj.optBoolean("engine_update_available", false),
+        engineReleaseUrl = obj.optString("engine_release_url", "https://github.com/yt-dlp/yt-dlp/releases"),
+        engineDownloadUrl = obj.optString("engine_download_url", "https://github.com/yt-dlp/yt-dlp/releases"),
+        engineStatusText = obj.optString("engine_status_text"),
+        packsStatusText = obj.optString("packs_status_text"),
+        cookiesFromBrowser = obj.optString("cookies_from_browser"),
+        keyringBackend = obj.optString("keyring_backend", "unavailable"),
+        packVerification = obj.optString("pack_verification", "ed25519+sha256"),
+        installedPacksCount = obj.optJSONArray("installed_packs")?.length() ?: 0,
+        lastReceipt = parseReceipt(obj.optJSONObject("last_receipt")),
+        checkedAt = obj.optString("checked_at").takeIf { it.isNotBlank() && it != "null" },
+        checkError = obj.optString("check_error").takeIf { it.isNotBlank() && it != "null" },
+    )
 
     private fun parseJob(obj: JSONObject): DownloadJob {
         val status = runCatching { JobStatus.valueOf(obj.optString("status", "queued").uppercase()) }
@@ -266,5 +316,73 @@ class TcpDaemonEngine(
             .put("post_action", settings.postAction.wireName)
         requireOk(rpc("update_settings", JSONObject().put("settings", payload)))
         Unit
+    }
+
+    override suspend fun getEngineInfo(): UpdateStatus = withContext(Dispatchers.IO) {
+        parseUpdateStatus(requireOk(rpc("get_engine_info")) as JSONObject)
+    }
+
+    override suspend fun checkUpdates(): UpdateStatus = withContext(Dispatchers.IO) {
+        parseUpdateStatus(requireOk(rpc("check_updates")) as JSONObject)
+    }
+
+    override suspend fun runUpdates(prefs: UpdatePreferences, install: Boolean, proxyUrl: String): UpdateStatus = withContext(Dispatchers.IO) {
+        val params = JSONObject()
+            .put("check_app", prefs.checkApp)
+            .put("app_prerelease", prefs.appPrerelease)
+            .put("check_engine", prefs.checkEngine)
+            .put("engine_prerelease", prefs.enginePrerelease)
+            .put("check_packs", prefs.checkPacks)
+            .put("use_proxy", prefs.useProxy)
+            .put("proxy_url", proxyUrl)
+            .put("install", install)
+        parseUpdateStatus(requireOk(rpc("run_updates", params)) as JSONObject)
+    }
+
+    override suspend fun updateEngine(): UpdateReceipt = withContext(Dispatchers.IO) {
+        parseReceipt(requireOk(rpc("update_engine")) as? JSONObject)
+            ?: UpdateReceipt(status = "failed", message = "Empty receipt from daemon")
+    }
+
+    override suspend fun setBrowserCookies(browser: String) = withContext(Dispatchers.IO) {
+        requireOk(rpc("set_browser_cookies", JSONObject().put("browser", browser)))
+        Unit
+    }
+
+    override suspend fun checkMediaEnv(): MediaEnvStatus = withContext(Dispatchers.IO) {
+        val obj = requireOk(rpc("check_media_env")) as JSONObject
+        val arr = obj.optJSONArray("components")
+        val comps = buildList {
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    add(
+                        MediaComponentInfo(
+                            id = m.optString("id"),
+                            label = m.optString("label"),
+                            installed = m.optBoolean("installed", false),
+                            reason = m.optString("reason"),
+                            packageName = m.optString("package_name"),
+                            installCommand = m.optString("install_command"),
+                            canInstall = m.optBoolean("can_install", false),
+                        )
+                    )
+                }
+            }
+        }
+        MediaEnvStatus(
+            packageManager = obj.optString("package_manager", "unknown"),
+            defaultPlayer = obj.optString("default_player"),
+            av1Supported = obj.optBoolean("av1_supported", true),
+            mpvInstalled = obj.optBoolean("mpv_installed", false),
+            ffmpegInstalled = obj.optBoolean("ffmpeg_installed", true),
+            components = comps,
+        )
+    }
+
+    override suspend fun installMediaComponent(id: String, confirmed: Boolean): UpdateReceipt = withContext(Dispatchers.IO) {
+        val params = JSONObject().put("id", id).put("confirmed", confirmed)
+        parseReceipt(requireOk(rpc("install_media_component", params)) as? JSONObject)
+            ?: UpdateReceipt(status = "failed", message = "Empty receipt from daemon")
     }
 }

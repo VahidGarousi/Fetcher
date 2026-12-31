@@ -27,12 +27,6 @@ enum class DownloadCategory(val wireName: String) {
     PLAYLISTS("playlists"),
 }
 
-enum class ThemePreset(val wireName: String) {
-    FETCHLY("fetchly"),
-    DOCBOX("docbox"),
-    OMARCHY("omarchy"),
-}
-
 enum class ThemeMode(val wireName: String) {
     DARK("dark"),
     LIGHT("light"),
@@ -81,6 +75,61 @@ fun isPlaylistUrl(url: String): Boolean {
     return lowered.contains("list=") || lowered.contains("/playlist")
 }
 
+private fun videoCodecRank(family: String?, profile: RankingProfile): Int = when (family?.lowercase()) {
+    "h264", "avc" -> if (profile == RankingProfile.COMPATIBILITY) 4 else 1
+    "hevc", "h265" -> if (profile == RankingProfile.COMPATIBILITY) 3 else 2
+    "vp9" -> if (profile == RankingProfile.COMPATIBILITY) 2 else 3
+    "av1" -> if (profile == RankingProfile.COMPATIBILITY) 1 else 4
+    else -> 0
+}
+
+private fun audioCodecRank(family: String?, profile: RankingProfile): Int = when (family?.lowercase()) {
+    "aac", "mp4a" -> if (profile == RankingProfile.COMPATIBILITY) 4 else 2
+    "mp3" -> if (profile == RankingProfile.COMPATIBILITY) 3 else 1
+    "flac" -> 4
+    "opus" -> if (profile == RankingProfile.COMPATIBILITY) 2 else 4
+    "vorbis" -> 1
+    else -> 0
+}
+
+fun videoComparator(profile: RankingProfile): Comparator<VideoFormatOption> = compareByDescending<VideoFormatOption> {
+    !it.hasDrm
+}.thenByDescending {
+    if (profile == RankingProfile.COMPATIBILITY) {
+        // Favor universal H.264/MP4 playback at crisp resolutions up to 1080p first.
+        when {
+            it.isHighCompat && it.heightPx in 720..1080 -> 3
+            it.isHighCompat && it.heightPx > 0 -> 2
+            it.vcodecFamily?.lowercase() in setOf("hevc", "vp9") && !it.isHdr -> 1
+            else -> 0
+        }
+    } else {
+        0
+    }
+}.thenByDescending {
+    it.heightPx
+}.thenByDescending {
+    videoCodecRank(it.vcodecFamily, profile)
+}.thenByDescending {
+    if (profile == RankingProfile.COMPATIBILITY) !it.isHdr else it.isHdr
+}.thenByDescending {
+    it.fps ?: 0.0
+}.thenByDescending {
+    it.tbrKbps ?: 0.0
+}
+
+fun audioComparator(profile: RankingProfile): Comparator<AudioFormatOption> = compareByDescending<AudioFormatOption> {
+    it.isOriginalAudio
+}.thenByDescending {
+    !it.isDrc
+}.thenByDescending {
+    audioCodecRank(it.acodecFamily, profile)
+}.thenByDescending {
+    it.abrKbps ?: 0.0
+}.thenByDescending {
+    it.sampleRateHz ?: 0
+}
+
 fun deriveYouTubeThumbnail(url: String): String? {
     val trimmed = url.trim()
     val vMatch = Regex("""[?&]v=([A-Za-z0-9_-]{6,})""").find(trimmed)
@@ -88,6 +137,19 @@ fun deriveYouTubeThumbnail(url: String): String? {
     val shortMatch = Regex("""youtu\.be/([A-Za-z0-9_-]{6,})""").find(trimmed)
     if (shortMatch != null) return "https://i.ytimg.com/vi/${shortMatch.groupValues[1]}/mqdefault.jpg"
     return null
+}
+
+fun formatBytes(bytes: Long?): String? {
+    val value = bytes ?: return null
+    if (value <= 0L) return null
+    val kb = value / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> "${((gb * 10).toInt() / 10.0)} GB"
+        mb >= 1.0 -> "${((mb * 10).toInt() / 10.0)} MB"
+        else -> "${kb.toInt()} KB"
+    }
 }
 
 data class VideoFormatOption(
@@ -102,7 +164,30 @@ data class VideoFormatOption(
     val isHdr: Boolean = false,
     val filesize: Long? = null,
     val hasDrm: Boolean = false,
-)
+) {
+    val heightPx: Int
+        get() = Regex("""(\d+)""").find(resolution)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+
+    val displayResolution: String
+        get() = when {
+            fps != null && fps >= 50.0 && !resolution.contains("60") -> "${resolution}${fps.toInt()}"
+            heightPx >= 2160 && !resolution.contains("4K", ignoreCase = true) -> "$resolution 4K"
+            else -> resolution
+        }
+
+    val displayCodec: String
+        get() = when (vcodecFamily?.lowercase()) {
+            "h264", "avc" -> "H.264"
+            "hevc", "h265" -> "H.265"
+            "vp9" -> "VP9"
+            "av1" -> "AV1"
+            null, "" -> "Video"
+            else -> vcodecFamily.uppercase()
+        }
+
+    val isAv1: Boolean get() = vcodecFamily?.lowercase() == "av1"
+    val isHighCompat: Boolean get() = vcodecFamily?.lowercase() in setOf("h264", "avc") && !isHdr
+}
 
 data class AudioFormatOption(
     val formatId: String,
@@ -115,7 +200,26 @@ data class AudioFormatOption(
     val isOriginalAudio: Boolean = false,
     val isDrc: Boolean = false,
     val filesize: Long? = null,
-)
+) {
+    val displayCodec: String
+        get() = when (acodecFamily?.lowercase()) {
+            "aac", "mp4a" -> "AAC"
+            "opus" -> "Opus"
+            "mp3" -> "MP3"
+            "flac" -> "FLAC"
+            "vorbis" -> "Vorbis"
+            null, "" -> ext.uppercase()
+            else -> acodecFamily.uppercase()
+        }
+
+    val displayTitle: String
+        get() = when {
+            isOriginalAudio && !language.isNullOrBlank() -> "Original (${language.uppercase()})"
+            isOriginalAudio -> "Original"
+            !language.isNullOrBlank() -> language.uppercase()
+            else -> "$displayCodec audio"
+        }
+}
 
 data class SubtitleOption(
     val lang: String,
@@ -201,18 +305,7 @@ data class DownloadJob(
         }
 
     val formattedSize: String?
-        get() {
-            val bytes = (if (downloadedBytes > 0L) downloadedBytes else totalBytes) ?: return null
-            if (bytes <= 0L) return null
-            val kb = bytes / 1024.0
-            val mb = kb / 1024.0
-            val gb = mb / 1024.0
-            return when {
-                gb >= 1.0 -> "${((gb * 10).toInt() / 10.0)} GB"
-                mb >= 1.0 -> "${((mb * 10).toInt() / 10.0)} MB"
-                else -> "${kb.toInt()} KB"
-            }
-        }
+        get() = formatBytes(if (downloadedBytes > 0L) downloadedBytes else totalBytes)
 
     val formattedSpeed: String?
         get() {
@@ -243,7 +336,7 @@ data class AddJobDraft(
     val mediaId: String? = null,
     val quality: String = "1080p",
     val simplePreset: SimpleQualityPreset = SimpleQualityPreset.FULL_HD,
-    val rankingProfile: RankingProfile = RankingProfile.QUALITY,
+    val rankingProfile: RankingProfile = RankingProfile.COMPATIBILITY,
     val outputMode: OutputMode = OutputMode.MERGE,
     val videoFilter: VideoFilter = VideoFilter.ALL,
     val selectedVideoId: String? = null,
@@ -257,6 +350,11 @@ data class AddJobDraft(
     val moreOptionsOpen: Boolean = false,
     val isFetching: Boolean = false,
     val fetchError: String? = null,
+    val fetchErrorKind: String? = null,
+    val fetchErrorHint: String? = null,
+    val suggestEngineUpdate: Boolean = false,
+    val suggestCookies: Boolean = false,
+    val showRawFetchError: Boolean = false,
     val resolvedMedia: ResolvedMedia? = null,
 ) {
     val selectedVideo: VideoFormatOption?
@@ -268,10 +366,31 @@ data class AddJobDraft(
     val filteredVideos: List<VideoFormatOption>
         get() {
             val all = resolvedMedia?.videos.orEmpty()
-            return when (videoFilter) {
+            val subset = when (videoFilter) {
                 VideoFilter.ALL -> all
                 VideoFilter.WITH_SOUND -> all.filter { it.kind == "progressive" }
                 VideoFilter.VIDEO_ONLY -> all.filter { it.kind == "video" }
+            }
+            return subset.sortedWith(videoComparator(rankingProfile))
+        }
+
+    val sortedAudios: List<AudioFormatOption>
+        get() = resolvedMedia?.audios.orEmpty().sortedWith(audioComparator(rankingProfile))
+
+    val estimatedContainer: String
+        get() = when (outputMode) {
+            OutputMode.AUDIO_ONLY -> "MP3"
+            OutputMode.AUDIO_COPY -> (selectedAudio?.ext ?: "M4A").uppercase()
+            OutputMode.MERGE, OutputMode.BOTH -> {
+                val vExt = selectedVideo?.ext?.lowercase()
+                val aExt = selectedAudio?.ext?.lowercase()
+                when {
+                    selectedVideo?.kind == "progressive" && vExt != null -> vExt.uppercase()
+                    vExt == "mp4" && (aExt == null || aExt in setOf("m4a", "mp4", "aac")) -> "MP4"
+                    vExt == "webm" && (aExt == null || aExt == "webm") && !includeSubs -> "WEBM"
+                    selectedVideo == null -> "MP4"
+                    else -> "MKV"
+                }
             }
         }
 
@@ -322,10 +441,9 @@ data class PlaylistDraft(
 data class AppSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,
     val usePersianDigits: Boolean = false,
-    val themePreset: ThemePreset = ThemePreset.FETCHLY,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val defaultPreset: SimpleQualityPreset = SimpleQualityPreset.FULL_HD,
-    val rankingProfile: RankingProfile = RankingProfile.QUALITY,
+    val rankingProfile: RankingProfile = RankingProfile.COMPATIBILITY,
     val maxConcurrentJobs: Int = 2,
     val maxConnections: Int = 4,
     val speedLimitKbps: Int = 0,
@@ -337,4 +455,77 @@ data class AppSettings(
     val embedChaptersDefault: Boolean = true,
     val skipArchivedDefault: Boolean = true,
     val daemonEndpoint: String = "unix",
+)
+
+class DaemonRpcException(
+    message: String,
+    val errorKind: String? = null,
+    val errorHint: String? = null,
+    val suggestEngineUpdate: Boolean = false,
+    val suggestCookies: Boolean = false,
+) : RuntimeException(message)
+
+data class UpdateReceipt(
+    val operationId: String = "",
+    val target: String = "",
+    val status: String = "",
+    val previousVersion: String? = null,
+    val newVersion: String? = null,
+    val sha256: String? = null,
+    val message: String = "",
+    val completedAt: String = "",
+)
+
+data class UpdatePreferences(
+    val checkApp: Boolean = true,
+    val appPrerelease: Boolean = false,
+    val checkEngine: Boolean = true,
+    val enginePrerelease: Boolean = false,
+    val checkPacks: Boolean = true,
+    val useProxy: Boolean = false,
+)
+
+data class UpdateStatus(
+    val appVersion: String = "0.4.0",
+    val appLatest: String? = null,
+    val appUpdateAvailable: Boolean = false,
+    val appReleaseUrl: String = "https://github.com/VahidGarousi/downloader/releases",
+    val appDownloadUrl: String = "https://github.com/VahidGarousi/downloader/releases",
+    val appReleaseNotes: String = "",
+    val appStatusText: String = "",
+    val engineVersion: String? = null,
+    val engineLatest: String? = null,
+    val engineUpdateAvailable: Boolean = false,
+    val engineReleaseUrl: String = "https://github.com/yt-dlp/yt-dlp/releases",
+    val engineDownloadUrl: String = "https://github.com/yt-dlp/yt-dlp/releases",
+    val engineStatusText: String = "",
+    val packsStatusText: String = "",
+    val cookiesFromBrowser: String = "",
+    val keyringBackend: String = "unavailable",
+    val packVerification: String = "ed25519+sha256",
+    val installedPacksCount: Int = 0,
+    val lastReceipt: UpdateReceipt? = null,
+    val checkedAt: String? = null,
+    val checkError: String? = null,
+) {
+    val hasAnyUpdate: Boolean get() = appUpdateAvailable || engineUpdateAvailable
+}
+
+data class MediaComponentInfo(
+    val id: String = "",
+    val label: String = "",
+    val installed: Boolean = false,
+    val reason: String = "",
+    val packageName: String = "",
+    val installCommand: String = "",
+    val canInstall: Boolean = false,
+)
+
+data class MediaEnvStatus(
+    val packageManager: String = "unknown",
+    val defaultPlayer: String = "",
+    val av1Supported: Boolean = true,
+    val mpvInstalled: Boolean = false,
+    val ffmpegInstalled: Boolean = true,
+    val components: List<MediaComponentInfo> = emptyList(),
 )

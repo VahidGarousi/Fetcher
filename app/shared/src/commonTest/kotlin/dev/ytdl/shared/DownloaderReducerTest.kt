@@ -9,10 +9,13 @@ import dev.ytdl.shared.model.DownloadJob
 import dev.ytdl.shared.model.JobStatus
 import dev.ytdl.shared.model.OutputMode
 import dev.ytdl.shared.model.QueueView
+import dev.ytdl.shared.model.RankingProfile
 import dev.ytdl.shared.model.ResolvedMedia
 import dev.ytdl.shared.model.SimpleQualityPreset
 import dev.ytdl.shared.model.ThemeMode
-import dev.ytdl.shared.model.ThemePreset
+import dev.ytdl.shared.model.UpdatePreferences
+import dev.ytdl.shared.model.UpdateReceipt
+import dev.ytdl.shared.model.UpdateStatus
 import dev.ytdl.shared.model.VideoFilter
 import dev.ytdl.shared.model.VideoFormatOption
 import dev.ytdl.shared.model.deriveYouTubeThumbnail
@@ -20,9 +23,7 @@ import dev.ytdl.shared.model.isPlaylistUrl
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderReducer
 import dev.ytdl.shared.mvi.DownloaderState
-import dev.ytdl.shared.theme.docBoxPalette
 import dev.ytdl.shared.theme.fetchlyPalette
-import dev.ytdl.shared.theme.resolvePalette
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,7 +58,6 @@ class DownloaderReducerTest {
         state = DownloaderReducer.reduce(state, DownloaderIntent.UpdateDraftOutputMode(OutputMode.AUDIO_COPY))
         state = DownloaderReducer.reduce(state, DownloaderIntent.ToggleDraftDualSubs(true))
         state = DownloaderReducer.reduce(state, DownloaderIntent.SetLanguage(AppLanguage.FA))
-        state = DownloaderReducer.reduce(state, DownloaderIntent.SetThemePreset(ThemePreset.DOCBOX))
         state = DownloaderReducer.reduce(state, DownloaderIntent.SetThemeMode(ThemeMode.LIGHT))
         state = DownloaderReducer.reduce(state, DownloaderIntent.SetSpeedLimitKbps(-5))
 
@@ -66,18 +66,14 @@ class DownloaderReducerTest {
         assertEquals(OutputMode.AUDIO_COPY, state.draft.outputMode)
         assertTrue(state.draft.dualSubs)
         assertEquals(AppLanguage.FA, state.settings.language)
-        assertEquals(ThemePreset.DOCBOX, state.settings.themePreset)
         assertEquals(ThemeMode.LIGHT, state.settings.themeMode)
         assertEquals(0, state.settings.speedLimitKbps)
     }
 
     @Test
-    fun resolvesDocBoxAndFetchlyPalettes() {
-        assertEquals(docBoxPalette(ThemeMode.LIGHT), resolvePalette(ThemePreset.DOCBOX, ThemeMode.LIGHT))
-        assertEquals(docBoxPalette(ThemeMode.DARK), resolvePalette(ThemePreset.DOCBOX, ThemeMode.DARK))
-        assertEquals(fetchlyPalette(ThemeMode.LIGHT), resolvePalette(ThemePreset.FETCHLY, ThemeMode.LIGHT))
-        assertTrue(docBoxPalette(ThemeMode.LIGHT).isLight)
-        assertFalse(docBoxPalette(ThemeMode.DARK).isLight)
+    fun resolvesFetchlyLightAndDarkPalettes() {
+        assertTrue(fetchlyPalette(ThemeMode.LIGHT).isLight)
+        assertFalse(fetchlyPalette(ThemeMode.DARK).isLight)
     }
 
     @Test
@@ -179,5 +175,115 @@ class DownloaderReducerTest {
         assertEquals(listOf("18"), state.draft.filteredVideos.map { it.formatId })
         assertEquals("fmt:18", state.draft.effectiveQualitySpec)
         assertEquals(10_000_000L, state.draft.estimatedBytes)
+    }
+
+    @Test
+    fun compatibilityDefaultsToH264AndSupportsProfileSwitchAndVideoOnly() {
+        val media = ResolvedMedia(
+            videoId = "xyz",
+            title = "Codec Test",
+            url = "https://youtu.be/xyz",
+            videos = listOf(
+                VideoFormatOption("401", "mp4", "video", "2160p", vcodecFamily = "av1", filesize = 900_000_000),
+                VideoFormatOption("399", "mp4", "video", "1080p", vcodecFamily = "av1", filesize = 180_000_000),
+                VideoFormatOption("137", "mp4", "video", "1080p", vcodecFamily = "h264", filesize = 260_000_000),
+            ),
+            audios = listOf(
+                AudioFormatOption("251", "webm", acodecFamily = "opus", abrKbps = 160.0, isOriginalAudio = true, filesize = 28_000_000),
+                AudioFormatOption("140", "m4a", acodecFamily = "aac", abrKbps = 128.0, isOriginalAudio = true, filesize = 22_000_000),
+            ),
+        )
+        var state = DownloaderReducer.reduce(DownloaderState(), DownloaderIntent.UpdateDraftUrl("https://youtu.be/xyz"))
+        assertEquals(RankingProfile.COMPATIBILITY, state.draft.rankingProfile)
+
+        state = DownloaderReducer.reduce(state, DownloaderIntent.UrlResolved(media))
+        // Default COMPATIBILITY picks H.264 1080p + AAC m4a -> MP4 container
+        assertEquals("137", state.draft.selectedVideoId)
+        assertEquals("140", state.draft.selectedAudioId)
+        assertEquals("MP4", state.draft.estimatedContainer)
+
+        // Switching to QUALITY picks 4K AV1 + Opus
+        state = DownloaderReducer.reduce(state, DownloaderIntent.UpdateDraftProfile(RankingProfile.QUALITY))
+        assertEquals("401", state.draft.selectedVideoId)
+        assertEquals("251", state.draft.selectedAudioId)
+        assertEquals("MKV", state.draft.estimatedContainer)
+
+        // Selecting None (Video only) removes audio from spec & estimate
+        state = DownloaderReducer.reduce(state, DownloaderIntent.SelectAudioFormat(null))
+        assertEquals("fmt:401", state.draft.effectiveQualitySpec)
+        assertEquals(900_000_000L, state.draft.estimatedBytes)
+
+        // Toggling subtitle chips updates includeSubs
+        state = DownloaderReducer.reduce(state, DownloaderIntent.UpdateDraftSubLangs("en"))
+        state = DownloaderReducer.reduce(state, DownloaderIntent.ToggleSubtitleLang("en"))
+        assertFalse(state.draft.includeSubs)
+        state = DownloaderReducer.reduce(state, DownloaderIntent.ToggleSubtitleLang("fa"))
+        assertTrue(state.draft.includeSubs)
+        assertEquals("fa", state.draft.subLangs)
+    }
+
+    @Test
+    fun tracksUpdatesReceiptsCookiesAndErrorDiagnosis() {
+        var state = DownloaderState()
+        val update = UpdateStatus(
+            appVersion = "0.4.0",
+            appLatest = "0.4.1",
+            appUpdateAvailable = true,
+            engineVersion = "2026.12.12",
+            engineLatest = "2026.12.20",
+            engineUpdateAvailable = true,
+        )
+        state = DownloaderReducer.reduce(state, DownloaderIntent.CheckUpdates)
+        assertTrue(state.isCheckingUpdates)
+        state = DownloaderReducer.reduce(state, DownloaderIntent.UpdatesLoaded(update))
+        assertFalse(state.isCheckingUpdates)
+        assertTrue(state.updateStatus.hasAnyUpdate)
+        assertFalse(state.updateBannerDismissed)
+
+        state = DownloaderReducer.reduce(state, DownloaderIntent.DismissUpdateBanner)
+        assertTrue(state.updateBannerDismissed)
+
+        state = DownloaderReducer.reduce(state, DownloaderIntent.UpdateEngine)
+        assertTrue(state.isUpdatingEngine)
+        state = DownloaderReducer.reduce(
+            state,
+            DownloaderIntent.EngineUpdateFinished(
+                UpdateReceipt(status = "verified", previousVersion = "2026.12.12", newVersion = "2026.12.20", message = "Updated")
+            ),
+        )
+        assertFalse(state.isUpdatingEngine)
+        assertFalse(state.updateStatus.engineUpdateAvailable)
+        assertEquals("2026.12.20", state.updateStatus.engineVersion)
+
+        state = DownloaderReducer.reduce(
+            state,
+            DownloaderIntent.FetchFailed(
+                message = "Sign in to confirm",
+                errorKind = "auth_required",
+                errorHint = "Select browser cookies",
+                suggestEngineUpdate = true,
+                suggestCookies = true,
+            ),
+        )
+        assertEquals("auth_required", state.draft.fetchErrorKind)
+        assertTrue(state.draft.suggestCookies)
+        assertFalse(state.draft.showRawFetchError)
+        state = DownloaderReducer.reduce(state, DownloaderIntent.ToggleRawFetchError(true))
+        assertTrue(state.draft.showRawFetchError)
+        state = DownloaderReducer.reduce(state, DownloaderIntent.SetBrowserCookies("firefox"))
+        assertEquals("firefox", state.updateStatus.cookiesFromBrowser)
+
+        state = DownloaderReducer.reduce(state, DownloaderIntent.OpenUpdatesDialog(true))
+        assertTrue(state.updatesDialogOpen)
+        state = DownloaderReducer.reduce(
+            state,
+            DownloaderIntent.SetUpdatePrefs(UpdatePreferences(enginePrerelease = true, useProxy = true)),
+        )
+        assertTrue(state.updatePrefs.enginePrerelease)
+        assertTrue(state.updatePrefs.useProxy)
+        state = DownloaderReducer.reduce(state, DownloaderIntent.RunUpdates(install = false))
+        assertTrue(state.isCheckingUpdates)
+        state = DownloaderReducer.reduce(state, DownloaderIntent.RunUpdates(install = true))
+        assertTrue(state.isUpdatingEngine)
     }
 }

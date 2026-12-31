@@ -13,7 +13,7 @@ import dev.ytdl.shared.engine.UnixSocketEngine
 import dev.ytdl.shared.mvi.DownloaderIntent
 import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.mvi.DownloaderStore
-import dev.ytdl.shared.theme.OmarchyPaletteReader
+import dev.ytdl.shared.model.ThemeMode
 import dev.ytdl.shared.ui.DownloaderApp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -30,8 +30,7 @@ fun main() = application {
         )
     }
     val state by store.state.collectAsState()
-    val palette = remember { OmarchyPaletteReader.readPalette() }
-    val sysLang = remember { OmarchyPaletteReader.readSystemLanguage() }
+    val sysLang = remember { java.util.Locale.getDefault().language.ifBlank { "en" } }
 
     LaunchedEffect(Unit) {
         DaemonLauncher.ensureRunning(engine)
@@ -66,7 +65,6 @@ fun main() = application {
                     store.dispatch(intent)
                 }
             },
-            palette = palette,
             systemLanguageCode = sysLang,
         )
     }

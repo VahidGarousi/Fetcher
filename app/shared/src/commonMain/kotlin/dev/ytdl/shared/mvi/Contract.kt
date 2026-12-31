@@ -5,6 +5,8 @@ import dev.ytdl.shared.model.AppLanguage
 import dev.ytdl.shared.model.AppSettings
 import dev.ytdl.shared.model.DownloadCategory
 import dev.ytdl.shared.model.DownloadJob
+import dev.ytdl.shared.model.MediaComponentInfo
+import dev.ytdl.shared.model.MediaEnvStatus
 import dev.ytdl.shared.model.OutputMode
 import dev.ytdl.shared.model.PlaylistDetails
 import dev.ytdl.shared.model.PlaylistDraft
@@ -15,7 +17,9 @@ import dev.ytdl.shared.model.RankingProfile
 import dev.ytdl.shared.model.ResolvedMedia
 import dev.ytdl.shared.model.SimpleQualityPreset
 import dev.ytdl.shared.model.ThemeMode
-import dev.ytdl.shared.model.ThemePreset
+import dev.ytdl.shared.model.UpdatePreferences
+import dev.ytdl.shared.model.UpdateReceipt
+import dev.ytdl.shared.model.UpdateStatus
 import dev.ytdl.shared.model.VideoFilter
 
 data class DownloaderState(
@@ -28,9 +32,18 @@ data class DownloaderState(
     val addDialogOpen: Boolean = false,
     val playlistDialogOpen: Boolean = false,
     val settingsOpen: Boolean = false,
+    val updatesDialogOpen: Boolean = false,
     val draft: AddJobDraft = AddJobDraft(),
     val playlistDraft: PlaylistDraft = PlaylistDraft(),
     val settings: AppSettings = AppSettings(),
+    val updateStatus: UpdateStatus = UpdateStatus(),
+    val updatePrefs: UpdatePreferences = UpdatePreferences(),
+    val isCheckingUpdates: Boolean = false,
+    val isUpdatingEngine: Boolean = false,
+    val isInstallingCodec: Boolean = false,
+    val updateBannerDismissed: Boolean = false,
+    val mediaEnv: MediaEnvStatus = MediaEnvStatus(),
+    val pendingCodecInstall: MediaComponentInfo? = null,
     val errorMessage: String? = null,
 ) {
     val visibleJobs: List<DownloadJob>
@@ -64,7 +77,14 @@ sealed interface DownloaderIntent {
     data object SmartFetch : DownloaderIntent
     data object FetchUrl : DownloaderIntent
     data class UrlResolved(val media: ResolvedMedia) : DownloaderIntent
-    data class FetchFailed(val message: String) : DownloaderIntent
+    data class FetchFailed(
+        val message: String,
+        val errorKind: String? = null,
+        val errorHint: String? = null,
+        val suggestEngineUpdate: Boolean = false,
+        val suggestCookies: Boolean = false,
+    ) : DownloaderIntent
+    data class ToggleRawFetchError(val show: Boolean) : DownloaderIntent
     data class SelectSimplePreset(val preset: SimpleQualityPreset) : DownloaderIntent
     data class ToggleIncludeSubs(val enabled: Boolean) : DownloaderIntent
     data class ToggleMoreOptions(val open: Boolean) : DownloaderIntent
@@ -108,13 +128,29 @@ sealed interface DownloaderIntent {
     data class OpenSettings(val open: Boolean) : DownloaderIntent
     data class SetLanguage(val language: AppLanguage) : DownloaderIntent
     data class SetPersianDigits(val enabled: Boolean) : DownloaderIntent
-    data class SetThemePreset(val preset: ThemePreset) : DownloaderIntent
     data class SetThemeMode(val mode: ThemeMode) : DownloaderIntent
     data class SetSpeedLimitKbps(val kbps: Int) : DownloaderIntent
     data class SetProxyUrl(val proxyUrl: String) : DownloaderIntent
     data class SetPostAction(val action: PostAction) : DownloaderIntent
     data class ToggleAutoRetry(val enabled: Boolean) : DownloaderIntent
     data object DismissError : DownloaderIntent
+
+    // In-app updates, signed engine packs & legitimate browser cookies
+    data class OpenUpdatesDialog(val open: Boolean) : DownloaderIntent
+    data class SetUpdatePrefs(val prefs: UpdatePreferences) : DownloaderIntent
+    data class RunUpdates(val install: Boolean) : DownloaderIntent
+    data object CheckUpdates : DownloaderIntent
+    data class UpdatesLoaded(val status: UpdateStatus) : DownloaderIntent
+    data object UpdateEngine : DownloaderIntent
+    data class EngineUpdateFinished(val receipt: UpdateReceipt) : DownloaderIntent
+    data object DismissUpdateBanner : DownloaderIntent
+    data class SetBrowserCookies(val browser: String) : DownloaderIntent
+    data class BrowserCookiesSaved(val browser: String) : DownloaderIntent
+    data object CheckMediaEnv : DownloaderIntent
+    data class MediaEnvLoaded(val env: MediaEnvStatus) : DownloaderIntent
+    data class RequestCodecInstall(val component: MediaComponentInfo?) : DownloaderIntent
+    data class ConfirmCodecInstall(val component: MediaComponentInfo) : DownloaderIntent
+    data class CodecInstallFinished(val receipt: UpdateReceipt) : DownloaderIntent
 
     // Internal engine responses
     data class JobsLoaded(val jobs: List<DownloadJob>, val connected: Boolean) : DownloaderIntent
@@ -155,8 +191,9 @@ object DownloaderReducer {
             draft = state.draft.copy(isFetching = true, fetchError = null),
         )
         is DownloaderIntent.UrlResolved -> {
-            val firstVideo = intent.media.videos.firstOrNull { !it.hasDrm } ?: intent.media.videos.firstOrNull()
-            val firstAudio = intent.media.audios.firstOrNull()
+            val updatedDraft = state.draft.copy(resolvedMedia = intent.media)
+            val firstVideo = updatedDraft.filteredVideos.firstOrNull { !it.hasDrm } ?: updatedDraft.filteredVideos.firstOrNull()
+            val firstAudio = updatedDraft.sortedAudios.firstOrNull()
             val availSubs = intent.media.subtitles.map { it.lang }.distinct()
             val defaultSubs = listOf("fa", "en").filter { it in availSubs }
             state.copy(
@@ -174,7 +211,18 @@ object DownloaderReducer {
             )
         }
         is DownloaderIntent.FetchFailed -> state.copy(
-            draft = state.draft.copy(isFetching = false, fetchError = intent.message)
+            draft = state.draft.copy(
+                isFetching = false,
+                fetchError = intent.message,
+                fetchErrorKind = intent.errorKind,
+                fetchErrorHint = intent.errorHint,
+                suggestEngineUpdate = intent.suggestEngineUpdate,
+                suggestCookies = intent.suggestCookies,
+                showRawFetchError = false,
+            )
+        )
+        is DownloaderIntent.ToggleRawFetchError -> state.copy(
+            draft = state.draft.copy(showRawFetchError = intent.show)
         )
         is DownloaderIntent.SelectSimplePreset -> state.copy(
             draft = state.draft.copy(
@@ -201,7 +249,14 @@ object DownloaderReducer {
             )
         }
         is DownloaderIntent.SelectVideoFormat -> state.copy(
-            draft = state.draft.copy(selectedVideoId = intent.formatId)
+            draft = state.draft.copy(
+                selectedVideoId = intent.formatId,
+                outputMode = if (state.draft.outputMode == OutputMode.AUDIO_ONLY || state.draft.outputMode == OutputMode.AUDIO_COPY) {
+                    OutputMode.MERGE
+                } else {
+                    state.draft.outputMode
+                },
+            )
         )
         is DownloaderIntent.SelectAudioFormat -> state.copy(
             draft = state.draft.copy(selectedAudioId = intent.formatId)
@@ -209,10 +264,20 @@ object DownloaderReducer {
         is DownloaderIntent.ToggleSubtitleLang -> {
             val current = state.draft.subLangs.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
             if (intent.lang in current) current.remove(intent.lang) else current.add(intent.lang)
-            state.copy(draft = state.draft.copy(subLangs = current.joinToString(",")))
+            state.copy(draft = state.draft.copy(subLangs = current.joinToString(","), includeSubs = current.isNotEmpty()))
         }
         is DownloaderIntent.UpdateDraftQuality -> state.copy(draft = state.draft.copy(quality = intent.quality))
-        is DownloaderIntent.UpdateDraftProfile -> state.copy(draft = state.draft.copy(rankingProfile = intent.profile))
+        is DownloaderIntent.UpdateDraftProfile -> {
+            val nextDraft = state.draft.copy(rankingProfile = intent.profile)
+            val bestVideo = nextDraft.filteredVideos.firstOrNull { !it.hasDrm } ?: nextDraft.filteredVideos.firstOrNull()
+            val bestAudio = nextDraft.sortedAudios.firstOrNull()
+            state.copy(
+                draft = nextDraft.copy(
+                    selectedVideoId = bestVideo?.formatId ?: nextDraft.selectedVideoId,
+                    selectedAudioId = bestAudio?.formatId ?: nextDraft.selectedAudioId,
+                )
+            )
+        }
         is DownloaderIntent.UpdateDraftOutputMode -> state.copy(draft = state.draft.copy(outputMode = intent.mode))
         is DownloaderIntent.UpdateDraftSubLangs -> state.copy(draft = state.draft.copy(subLangs = intent.langs))
         is DownloaderIntent.ToggleDraftDualSubs -> state.copy(draft = state.draft.copy(dualSubs = intent.enabled))
@@ -331,7 +396,6 @@ object DownloaderReducer {
         is DownloaderIntent.OpenSettings -> state.copy(settingsOpen = intent.open)
         is DownloaderIntent.SetLanguage -> state.copy(settings = state.settings.copy(language = intent.language))
         is DownloaderIntent.SetPersianDigits -> state.copy(settings = state.settings.copy(usePersianDigits = intent.enabled))
-        is DownloaderIntent.SetThemePreset -> state.copy(settings = state.settings.copy(themePreset = intent.preset))
         is DownloaderIntent.SetThemeMode -> state.copy(settings = state.settings.copy(themeMode = intent.mode))
         is DownloaderIntent.SetSpeedLimitKbps -> state.copy(
             settings = state.settings.copy(speedLimitKbps = intent.kbps.coerceAtLeast(0))
@@ -340,6 +404,43 @@ object DownloaderReducer {
         is DownloaderIntent.SetPostAction -> state.copy(settings = state.settings.copy(postAction = intent.action))
         is DownloaderIntent.ToggleAutoRetry -> state.copy(settings = state.settings.copy(autoRetry = intent.enabled))
         DownloaderIntent.DismissError -> state.copy(errorMessage = null)
+        is DownloaderIntent.OpenUpdatesDialog -> state.copy(updatesDialogOpen = intent.open)
+        is DownloaderIntent.SetUpdatePrefs -> state.copy(updatePrefs = intent.prefs)
+        is DownloaderIntent.RunUpdates -> state.copy(
+            isCheckingUpdates = !intent.install,
+            isUpdatingEngine = intent.install,
+        )
+        DownloaderIntent.CheckUpdates -> state.copy(isCheckingUpdates = true)
+        is DownloaderIntent.UpdatesLoaded -> state.copy(
+            isCheckingUpdates = false,
+            isUpdatingEngine = false,
+            updateStatus = intent.status,
+            updateBannerDismissed = if (intent.status.hasAnyUpdate) false else state.updateBannerDismissed,
+        )
+        DownloaderIntent.UpdateEngine -> state.copy(isUpdatingEngine = true)
+        is DownloaderIntent.EngineUpdateFinished -> state.copy(
+            isUpdatingEngine = false,
+            updateStatus = state.updateStatus.copy(
+                engineVersion = intent.receipt.newVersion ?: state.updateStatus.engineVersion,
+                engineUpdateAvailable = if (intent.receipt.status == "verified") false else state.updateStatus.engineUpdateAvailable,
+                lastReceipt = intent.receipt,
+            ),
+        )
+        DownloaderIntent.DismissUpdateBanner -> state.copy(updateBannerDismissed = true)
+        is DownloaderIntent.SetBrowserCookies -> state.copy(
+            updateStatus = state.updateStatus.copy(cookiesFromBrowser = intent.browser),
+        )
+        is DownloaderIntent.BrowserCookiesSaved -> state.copy(
+            updateStatus = state.updateStatus.copy(cookiesFromBrowser = intent.browser),
+        )
+        DownloaderIntent.CheckMediaEnv -> state
+        is DownloaderIntent.MediaEnvLoaded -> state.copy(mediaEnv = intent.env)
+        is DownloaderIntent.RequestCodecInstall -> state.copy(pendingCodecInstall = intent.component)
+        is DownloaderIntent.ConfirmCodecInstall -> state.copy(pendingCodecInstall = null, isInstallingCodec = true)
+        is DownloaderIntent.CodecInstallFinished -> state.copy(
+            isInstallingCodec = false,
+            updateStatus = state.updateStatus.copy(lastReceipt = intent.receipt),
+        )
         is DownloaderIntent.JobsLoaded -> state.copy(
             isLoading = false,
             daemonConnected = intent.connected,
