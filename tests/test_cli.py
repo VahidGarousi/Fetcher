@@ -168,11 +168,11 @@ def test_download_help_lists_profile_and_audio_copy() -> None:
     plain = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
     assert "--profile" in plain
     assert "--audio-copy" in plain
-    assert "--subs" in result.stdout
-    assert "--dual-subs" in result.stdout
-    assert "--embed-subs" in result.stdout
-    assert "--embed-chapters" in result.stdout
-    assert "--sub-bom" in result.stdout
+    assert "--subs" in plain
+    assert "--dual-subs" in plain
+    assert "--embed-subs" in plain
+    assert "--embed-chapters" in plain
+    assert "--sub-bom" in plain
 
 
 def test_download_rejects_invalid_sub_format() -> None:
