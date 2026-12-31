@@ -3233,36 +3233,64 @@ private fun UpdatesDialog(
                         onClick = { onIntent(DownloaderIntent.SetUpdatePrefs(prefs.copy(useProxy = !prefs.useProxy))) },
                     )
                     Spacer(Modifier.weight(1f))
-                    OutlinedButton(
-                        onClick = { onIntent(DownloaderIntent.RunUpdates(install = false)) },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text(
-                            if (state.isCheckingUpdates) strings.checkingUpdatesLabel else strings.onlyCheckButton,
-                            color = palette.foreground,
-                            fontSize = 13.sp,
-                        )
-                    }
-                    Button(
-                        onClick = { onIntent(DownloaderIntent.RunUpdates(install = true)) },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent,
-                        ),
-                    ) {
-                        if (state.isUpdatingEngine) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = palette.onAccent,
+                    val allUpToDate = status.checkedAt != null && !status.hasAnyUpdate && !state.isUpdatingEngine && !state.appUpdateProgress.isActive && !state.appUpdateProgress.restartRequired
+                    if (allUpToDate) {
+                        OutlinedButton(
+                            onClick = { onIntent(DownloaderIntent.RunUpdates(install = false)) },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                if (state.isCheckingUpdates) strings.checkingUpdatesLabel else strings.onlyCheckButton,
+                                color = palette.foreground,
+                                fontSize = 13.sp,
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.updatingEngineLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onIntent(DownloaderIntent.RunUpdates(install = false)) },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                if (state.isCheckingUpdates) strings.checkingUpdatesLabel else strings.onlyCheckButton,
+                                color = palette.foreground,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        if (state.appUpdateProgress.restartRequired) {
+                            Button(
+                                onClick = { onIntent(DownloaderIntent.RestartApp) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
+                                ),
+                            ) {
+                                Text(strings.restartNowButton, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         } else {
-                            Text("↓ ${strings.checkAndUpdateButton}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Button(
+                                onClick = { onIntent(DownloaderIntent.RunUpdates(install = true)) },
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
+                                ),
+                            ) {
+                                if (state.isUpdatingEngine) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = palette.onAccent,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.updatingEngineLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                } else {
+                                    Text("↓ ${strings.checkAndUpdateButton}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                 }
