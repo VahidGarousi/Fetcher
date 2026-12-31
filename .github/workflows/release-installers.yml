@@ -24,12 +24,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Run shared unit tests
         run: ./gradlew :shared:desktopTest
-      - name: Build Android APK
-        run: ./gradlew :androidApp:assembleDebug
+      - name: Decode Android release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/fetchly-release.jks"
+      - name: Build signed Android release APK
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/fetchly-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :androidApp:assembleRelease
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fetchly-release.jks"
       - uses: actions/upload-artifact@v7
         with:
           name: fetchly-android-apk
-          path: app/androidApp/build/outputs/apk/debug/*.apk
+          path: app/androidApp/build/outputs/apk/release/*.apk
 
   linux-packages:
     runs-on: ubuntu-latest
