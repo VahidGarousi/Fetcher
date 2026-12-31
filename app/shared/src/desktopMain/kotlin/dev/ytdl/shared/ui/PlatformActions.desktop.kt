@@ -1,6 +1,8 @@
 package dev.ytdl.shared.ui
 
 import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.io.File
 
 actual object PlatformActions {
@@ -26,6 +28,22 @@ actual object PlatformActions {
         }
         false
     }.getOrDefault(false)
+
+    actual fun openDownloadsFolder(): Boolean = runCatching {
+        val home = System.getProperty("user.home").orEmpty()
+        val downloads = File(home, "Downloads")
+        if (!downloads.exists()) downloads.mkdirs()
+        openFolder(downloads.absolutePath)
+    }.getOrDefault(false)
+
+    actual fun readClipboardText(): String? = runCatching {
+        val cb = Toolkit.getDefaultToolkit().systemClipboard
+        if (cb.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
+            cb.getData(DataFlavor.stringFlavor) as? String
+        } else {
+            null
+        }
+    }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun openWithOsCommand(target: String): Boolean {
         val os = System.getProperty("os.name").orEmpty().lowercase()

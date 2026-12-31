@@ -11,6 +11,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import dev.ytdl.shared.engine.UnixSocketEngine
 import dev.ytdl.shared.mvi.DownloaderIntent
+import dev.ytdl.shared.mvi.DownloaderState
 import dev.ytdl.shared.mvi.DownloaderStore
 import dev.ytdl.shared.theme.OmarchyPaletteReader
 import dev.ytdl.shared.ui.DownloaderApp
@@ -20,7 +21,14 @@ import kotlinx.coroutines.launch
 fun main() = application {
     val scope = rememberCoroutineScope()
     val engine = remember { UnixSocketEngine() }
-    val store = remember { DownloaderStore(engine = engine, scope = scope) }
+    val initialSettings = remember { UiPrefs.load() }
+    val store = remember {
+        DownloaderStore(
+            engine = engine,
+            scope = scope,
+            initialState = DownloaderState(settings = initialSettings),
+        )
+    }
     val state by store.state.collectAsState()
     val palette = remember { OmarchyPaletteReader.readPalette() }
     val sysLang = remember { OmarchyPaletteReader.readSystemLanguage() }
@@ -28,6 +36,10 @@ fun main() = application {
     LaunchedEffect(Unit) {
         DaemonLauncher.ensureRunning(engine)
         store.dispatch(DownloaderIntent.Refresh)
+    }
+
+    LaunchedEffect(state.settings) {
+        UiPrefs.save(state.settings)
     }
 
     LaunchedEffect(state.activeCount) {
