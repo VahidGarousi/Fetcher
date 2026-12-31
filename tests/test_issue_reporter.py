@@ -30,7 +30,7 @@ def test_build_github_issue_url_is_prefilled_and_redacted() -> None:
         error_text="ERROR http://u:p@proxy:8080 boom",
         context="Clicked Download on playlist",
     )
-    assert url.startswith("https://github.com/VahidGarousi/Fetcher/issues/new?")
+    assert url.startswith("https://github.com/VahidGarousi/Fetchly/issues/new?")
     decoded = unquote(url)
     assert "u:p@" not in decoded
     assert "/home/vahid" not in decoded

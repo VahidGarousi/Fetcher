@@ -1,47 +1,47 @@
 # Fetchly
 
-[![CI](https://github.com/VahidGarousi/Fetcher/actions/workflows/ci.yml/badge.svg)](https://github.com/VahidGarousi/Fetcher/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/VahidGarousi/Fetcher?label=download)](https://github.com/VahidGarousi/Fetcher/releases/latest)
+[![CI](https://github.com/VahidGarousi/Fetchly/actions/workflows/ci.yml/badge.svg)](https://github.com/VahidGarousi/Fetchly/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/VahidGarousi/Fetchly?label=download)](https://github.com/VahidGarousi/Fetchly/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 A calm, fast, open-source **YouTube video, playlist & MP3 downloader** for **Omarchy / Arch**, **Ubuntu / Pop!_OS**, **macOS**, **Android**, and **CLI** — built with Kotlin Multiplatform + Compose and a resumable Python engine.
 
-- **[Download latest release →](https://github.com/VahidGarousi/Fetcher/releases/latest)**
-- **[Download page →](https://vahidgarousi.github.io/Fetcher/)**
-- **[Changelog →](CHANGELOG.md)** · **[Release notes →](RELEASE_NOTES.md)** · **[Report a bug →](https://github.com/VahidGarousi/Fetcher/issues/new/choose)**
+- **[Download latest release →](https://github.com/VahidGarousi/Fetchly/releases/latest)**
+- **[Download page →](https://vahidgarousi.github.io/Fetchly/)**
+- **[Changelog →](CHANGELOG.md)** · **[Release notes →](RELEASE_NOTES.md)** · **[Report a bug →](https://github.com/VahidGarousi/Fetchly/issues/new/choose)**
 
 ---
 
 ## Install (End Users)
 
 ### Ubuntu / Pop!_OS / Debian
-Download `fetchly_*.deb` from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest) and run:
+Download `fetchly_*.deb` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest) and run:
 ```bash
 sudo dpkg -i fetchly_*.deb
 fetchly
 ```
 
 ### Omarchy / Arch / Other Linux
-Download `Fetchly-linux-x86_64.tar.gz` from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest):
+Download `Fetchly-linux-x86_64.tar.gz` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest):
 ```bash
 tar -xzf Fetchly-linux-x86_64.tar.gz
 ./Fetchly/bin/Fetchly
 ```
 
 ### macOS
-Download `Fetchly-*.dmg` from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest), open it, and drag **Fetchly** into **Applications**.
+Download `Fetchly-*.dmg` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest), open it, and drag **Fetchly** into **Applications**.
 
 ### Windows
-Download `Fetchly-*.exe` (or `Fetchly-*.msi` / portable `Fetchly-windows-x86_64.zip`) from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest).
+Download `Fetchly-*.exe` (or `Fetchly-*.msi` / portable `Fetchly-windows-x86_64.zip`) from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest).
 1. Install Python 3.11+, [uv](https://docs.astral.sh/uv/), and `ffmpeg` (`winget install Gyan.FFmpeg`).
 2. Install the Fetchly engine once:
    ```powershell
-   uv tool install git+https://github.com/VahidGarousi/Fetcher.git
+   uv tool install git+https://github.com/VahidGarousi/Fetchly.git
    ```
 3. Launch **Fetchly** — it connects to the local engine over `127.0.0.1:47890` and starts `ytdl daemon --tcp 127.0.0.1:47890` automatically.
 
 ### Android (Companion App)
-Download `androidApp-debug.apk` from [Releases](https://github.com/VahidGarousi/Fetcher/releases/latest):
+Download `androidApp-debug.apk` from [Releases](https://github.com/VahidGarousi/Fetchly/releases/latest):
 1. Enable installing apps from unknown sources and install the APK.
 2. On your PC, run the daemon over LAN TCP:
    ```bash
@@ -52,7 +52,7 @@ Download `androidApp-debug.apk` from [Releases](https://github.com/VahidGarousi/
 ### Interactive CLI (`fetchly` — Omarchy-style with `gum`)
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/) (plus `yt-dlp` and `ffmpeg`):
 ```bash
-uv tool install git+https://github.com/VahidGarousi/Fetcher.git
+uv tool install git+https://github.com/VahidGarousi/Fetchly.git
 fetchly                                                    # interactive arrow-key menu
 fetchly playlist "https://www.youtube.com/playlist?list=..."  # multi-select playlist picker
 fetchly update                                             # update Fetchly/yt-dlp from GitHub
@@ -110,7 +110,7 @@ Send one JSON object per line (`{"id": 1, "method": "<name>", "params": {...}}\n
 
 - **"Sign in to confirm you're not a bot":** Click **`Cookies`** in Fetchly and select your signed-in browser. On Arch/Omarchy/Ubuntu, Fetchly automatically attaches `+gnomekeyring` and asks once to install `python-secretstorage` / `python3-secretstorage`.
 - **Black screen in `omaview` (older AV1 `.mkv`):** New downloads default to H.264 MP4; play older AV1 files with `mpv <file>`.
-- **Report a bug:** Click **`Report bug`** in Fetchly's sidebar (or run `fetchly doctor --json` and attach to a [GitHub Issue](https://github.com/VahidGarousi/Fetcher/issues/new/choose)).
+- **Report a bug:** Click **`Report bug`** in Fetchly's sidebar (or run `fetchly doctor --json` and attach to a [GitHub Issue](https://github.com/VahidGarousi/Fetchly/issues/new/choose)).
 
 ---
 

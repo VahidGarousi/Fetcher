@@ -2983,7 +2983,7 @@ private fun UpdatesDialog(
                         status.appStatusText.isNotBlank() -> status.appStatusText
                         status.appUpdateAvailable && status.appLatest != null ->
                             "Fetchly v${status.appLatest} is ready to download and install in-app."
-                        else -> "Checks VahidGarousi/Fetcher GitHub Releases."
+                        else -> "Checks VahidGarousi/Fetchly GitHub Releases."
                     }
                     FetchlyUpdateCard(
                         glyph = "↓",

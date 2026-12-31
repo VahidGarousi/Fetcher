@@ -36,7 +36,7 @@ import kotlin.io.path.exists
  *   cleanly on the next launch instead of leaving a broken install.
  */
 object AppSelfUpdater {
-    private const val GITHUB_REPO = "VahidGarousi/Fetcher"
+    private const val GITHUB_REPO = "VahidGarousi/Fetchly"
     private const val USER_AGENT = "Fetchly-Updater"
 
     private val cancelled = AtomicBoolean(false)

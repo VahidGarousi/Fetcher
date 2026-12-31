@@ -6,7 +6,7 @@
 
 | Platform | File | Install |
 | --- | --- | --- |
-| **Windows** | `Fetchly-1.2.1.exe` / `Fetchly-1.2.1.msi` / `Fetchly-windows-x86_64.zip` | Run installer (requires Python 3.11+, `uv`, `ffmpeg`, and `uv tool install git+https://github.com/VahidGarousi/Fetcher.git`) |
+| **Windows** | `Fetchly-1.2.1.exe` / `Fetchly-1.2.1.msi` / `Fetchly-windows-x86_64.zip` | Run installer (requires Python 3.11+, `uv`, `ffmpeg`, and `uv tool install git+https://github.com/VahidGarousi/Fetchly.git`) |
 | **Android (standalone)** | `androidApp-debug.apk` | Enable unknown apps and install APK — runs on-device with no PC required! |
 | **Ubuntu / Pop!_OS / Debian** | `fetchly_1.2.1_amd64.deb` | `sudo dpkg -i fetchly_*.deb` |
 | **Omarchy / Arch / Other Linux** | `Fetchly-linux-x86_64.tar.gz` | `tar -xzf Fetchly-linux-x86_64.tar.gz && ./Fetchly/bin/Fetchly` |

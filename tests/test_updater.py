@@ -68,7 +68,7 @@ def test_diagnose_error_classifies_auth_and_api_changes() -> None:
 def test_check_updates_parses_github_app_and_ytdlp_releases() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        if "VahidGarousi/Fetcher/releases/latest" in url:
+        if "VahidGarousi/Fetchly/releases/latest" in url:
             return httpx.Response(
                 200,
                 json={
