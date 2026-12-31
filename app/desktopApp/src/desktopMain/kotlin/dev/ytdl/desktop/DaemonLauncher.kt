@@ -34,9 +34,30 @@ object DaemonLauncher {
     private suspend fun pingSafe(engine: DownloaderEngine): Boolean =
         runCatching { engine.ping() }.getOrDefault(false)
 
+    private fun currentExecutablePath(): String? =
+        runCatching {
+            ProcessHandle.current().info().command().orElse(null)
+                ?.let { File(it).canonicalPath }
+        }.getOrNull()
+
+    private fun isSelfOrGuiBinary(command: List<String>, selfPath: String?): Boolean {
+        val exe = command.firstOrNull()?.trim() ?: return true
+        val fileName = File(exe).name.lowercase()
+        // Never invoke the Fetchly GUI binary as a daemon (especially on Windows where
+        // CreateProcess searches the app directory case-insensitively before PATH).
+        if (fileName == "fetchly" || fileName == "fetchly.exe") return true
+        if (selfPath != null) {
+            val resolved = runCatching { File(exe).canonicalPath }.getOrNull()
+            if (resolved != null && resolved.equals(selfPath, ignoreCase = true)) return true
+        }
+        return false
+    }
+
     private fun spawnDaemon(): Boolean {
+        val selfPath = currentExecutablePath()
         val candidates = buildCandidates()
         for (command in candidates) {
+            if (isSelfOrGuiBinary(command, selfPath)) continue
             val started = runCatching {
                 val proc = ProcessBuilder(command)
                     .redirectInput(ProcessBuilder.Redirect.PIPE)
@@ -62,21 +83,24 @@ object DaemonLauncher {
         val home = System.getProperty("user.home").orEmpty()
         if (isWindows) {
             val appData = System.getenv("APPDATA").orEmpty()
+            val localAppData = System.getenv("LOCALAPPDATA").orEmpty()
             val localBins = buildList {
                 if (home.isNotBlank()) {
                     add(File(home, ".local\\bin\\ytdl.exe"))
-                    add(File(home, ".local\\bin\\fetchly.exe"))
                 }
                 if (appData.isNotBlank()) {
                     add(File(appData, "uv\\tools\\ytdl\\Scripts\\ytdl.exe"))
-                    add(File(appData, "uv\\tools\\ytdl\\Scripts\\fetchly.exe"))
+                }
+                if (localAppData.isNotBlank()) {
+                    add(File(localAppData, "uv\\tools\\ytdl\\Scripts\\ytdl.exe"))
+                    add(File(localAppData, "Programs\\uv\\tools\\ytdl\\Scripts\\ytdl.exe"))
                 }
             }
             for (bin in localBins) {
                 if (bin.isFile) candidates += listOf(bin.absolutePath) + daemonArgs
             }
+            candidates += listOf("ytdl.exe") + daemonArgs
             candidates += listOf("ytdl") + daemonArgs
-            candidates += listOf("fetchly") + daemonArgs
         } else {
             val localBin = File(home, ".local/bin/ytdl")
             if (localBin.isFile && localBin.canExecute()) {
@@ -85,7 +109,8 @@ object DaemonLauncher {
             candidates += listOf("ytdl") + daemonArgs
         }
         if (File("pyproject.toml").isFile) {
-            candidates += listOf("uv", "run", "ytdl") + daemonArgs
+            val uvBin = if (isWindows) "uv.exe" else "uv"
+            candidates += listOf(uvBin, "run", "ytdl") + daemonArgs
         }
         return candidates
     }

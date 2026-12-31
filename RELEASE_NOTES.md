@@ -1,24 +1,19 @@
-# Fetchly v1.1.0
+# Fetchly v1.1.1
 
-A calm, fast, open-source YouTube & media downloader for **Windows**, **Linux (Omarchy, Ubuntu, Pop!_OS)**, **macOS**, **Android**, and **CLI** — with smart format picking, playlist batch downloads, in-app GitHub updates, and privacy-first bug reporting.
+> **Urgent Windows hotfix:** Fixes a bug in `v1.1.0` where `Fetchly.exe` repeatedly spawned new windows of itself on Windows if `ytdl.exe` wasn't installed.
 
 ## Downloads
 
-Pick the package for your device from the **Assets** section below (or visit the [Download Page](https://vahidgarousi.github.io/Fetcher/)):
-
 | Platform | File | Install |
 | --- | --- | --- |
-| **Windows** | `Fetchly-1.1.0.exe` / `Fetchly-1.1.0.msi` / `Fetchly-windows-x86_64.zip` | Run installer (requires Python 3.11+, `uv`, `ffmpeg`, and `uv tool install git+https://github.com/VahidGarousi/Fetcher.git`) |
-| **Ubuntu / Pop!_OS / Debian** | `fetchly_1.1.0_amd64.deb` | `sudo dpkg -i fetchly_*.deb` |
+| **Windows** | `Fetchly-1.1.1.exe` / `Fetchly-1.1.1.msi` / `Fetchly-windows-x86_64.zip` | Run installer (requires Python 3.11+, `uv`, `ffmpeg`, and `uv tool install git+https://github.com/VahidGarousi/Fetcher.git`) |
+| **Ubuntu / Pop!_OS / Debian** | `fetchly_1.1.1_amd64.deb` | `sudo dpkg -i fetchly_*.deb` |
 | **Omarchy / Arch / Other Linux** | `Fetchly-linux-x86_64.tar.gz` | `tar -xzf Fetchly-linux-x86_64.tar.gz && ./Fetchly/bin/Fetchly` |
-| **macOS** | `Fetchly-1.1.0.dmg` | Open `.dmg` and drag **Fetchly** to **Applications** |
+| **macOS** | `Fetchly-1.1.1.dmg` | Open `.dmg` and drag **Fetchly** to **Applications** |
 | **Android (companion)** | `androidApp-debug.apk` | Enable unknown apps, install APK, set PC daemon address in Settings |
-| **CLI (`fetchly` / `ytdl`)** | Python package | `uv tool install git+https://github.com/VahidGarousi/Fetcher.git` |
 
-## Highlights in v1.1.0
+## What changed in v1.1.1
 
-- **Windows Desktop Support & Installers:** Native `.exe`, `.msi`, and portable `.zip` builds via GitHub Actions (`windows-latest`), loopback TCP daemon support (`127.0.0.1:47890`), Windows `AppData` config/crash paths, and automatic `ytdl daemon --tcp` launch.
-- **SOCKS5 Proxy & Download Resilience (#39):** Added `httpx[socks]`, transient retry backoff, range-ignore safety, live daemon speed reporting, expired URL refresh on resume, and clean shutdown.
-- **Updated GitHub Links (#38):** All updater and issue-reporter links point to `VahidGarousi/Fetcher`.
-- **Android Chapter Count Fix:** `TcpDaemonEngine` now reads `chaptersCount` properly from the `chapters` JSON array.
-- **Smart Fetch Formats Dialog, Playlist Batch Manager, One-Confirm Setup, Consent-First Issue Reporter & RTL Persian UI** carried forward from `v1.0.0`.
+- Removed `fetchly` / `fetchly.exe` from `DaemonLauncher` daemon candidates (Windows `CreateProcess` resolved it to the GUI `Fetchly.exe` itself!).
+- Added a self-executable guard in `DaemonLauncher` and CLI-arg guard in `Main.kt` so the GUI never re-launches itself as a daemon.
+- Checked additional Windows `uv` install locations (`%LOCALAPPDATA%\uv\tools\ytdl\Scripts\ytdl.exe`).

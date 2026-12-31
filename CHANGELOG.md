@@ -5,6 +5,11 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-31
+
+### Fixed
+- **Critical Windows fork-bomb hotfix:** `DaemonLauncher` no longer invokes `fetchly` / `fetchly.exe` (which on Windows matched the installed GUI `Fetchly.exe` case-insensitively and spawned infinite windows when `ytdl.exe` wasn't found). Added a canonical self-executable guard in `DaemonLauncher` and a daemon-flag exit guard in `Main.kt`.
+
 ## [1.1.0] - 2026-12-31
 
 ### Added

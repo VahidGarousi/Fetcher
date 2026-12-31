@@ -30,7 +30,12 @@ private fun crashFile(): File {
     return File(home, ".local/state/ytdl/last-crash.txt")
 }
 
-fun main() {
+fun main(args: Array<String>) {
+    // Safety guard: never open a GUI window if accidentally invoked with daemon CLI args.
+    if (args.any { it == "daemon" || it == "--tcp" }) {
+        System.err.println("Fetchly GUI cannot be started as a daemon. Install the Python CLI (`ytdl`) instead.")
+        return
+    }
     val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
         runCatching {
