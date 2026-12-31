@@ -31,9 +31,10 @@ compose.desktop {
                 TargetFormat.Exe,
             )
             packageName = "Fetchly"
-            packageVersion = "1.2.0"
+            packageVersion = "1.2.1"
             description = "Simple, fast YouTube & media downloader with smart format selection and in-app GitHub updates"
             vendor = "Vahid Garousi"
+            modules("java.net.http")
             linux {
                 packageName = "fetchly"
                 menuGroup = "Network"

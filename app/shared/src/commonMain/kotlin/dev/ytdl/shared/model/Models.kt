@@ -517,7 +517,7 @@ data class AppUpdateProgress(
 }
 
 data class UpdateStatus(
-    val appVersion: String = "1.2.0",
+    val appVersion: String = "1.2.1",
     val appLatest: String? = null,
     val appUpdateAvailable: Boolean = false,
     val appReleaseUrl: String = "https://github.com/VahidGarousi/Fetcher/releases",

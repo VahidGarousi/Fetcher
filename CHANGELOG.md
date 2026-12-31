@@ -5,6 +5,11 @@ All notable changes to **Fetchly** (`ytdl`) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-31
+
+### Fixed
+- **In-app self-updater runtime crash (#40):** Replaced `java.net.http.HttpClient` with `java.base`'s `HttpURLConnection` (plus explicit cross-host redirect handling) and declared `modules("java.net.http")` in Compose Desktop `nativeDistributions`, preventing `NoClassDefFoundError: java/net/http/HttpClient` in `jpackage`/`jlink` bundles.
+
 ## [1.2.0] - 2026-12-31
 
 ### Added

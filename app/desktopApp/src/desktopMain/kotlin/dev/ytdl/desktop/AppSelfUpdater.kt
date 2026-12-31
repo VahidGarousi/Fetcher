@@ -10,20 +10,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.ProxySelector
-import java.net.SocketAddress
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.time.Duration
 import java.time.Instant
 import java.util.Properties
 import java.util.concurrent.atomic.AtomicBoolean
@@ -216,26 +211,52 @@ object AppSelfUpdater {
         return InstallMode.DevOnly
     }
 
-    private fun buildHttpClient(proxyUrl: String?): HttpClient {
-        val builder = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(15))
+    private fun buildProxy(proxyUrl: String?): Proxy? {
         val cleaned = proxyUrl?.trim().orEmpty()
-        if (cleaned.isNotEmpty()) {
-            runCatching {
-                val uri = URI(if (cleaned.contains("://")) cleaned else "http://$cleaned")
-                val host = uri.host
-                val port = if (uri.port > 0) uri.port else 80
-                if (!host.isNullOrBlank()) {
-                    val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
-                    builder.proxy(object : ProxySelector() {
-                        override fun select(u: URI?): List<Proxy> = listOf(proxy)
-                        override fun connectFailed(u: URI?, sa: SocketAddress?, ioe: java.io.IOException?) {}
-                    })
+        if (cleaned.isEmpty()) return null
+        return runCatching {
+            val uri = URI(if (cleaned.contains("://")) cleaned else "http://$cleaned")
+            val host = uri.host
+            val port = if (uri.port > 0) uri.port else 80
+            if (host.isNullOrBlank()) null else Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
+        }.getOrNull()
+    }
+
+    /**
+     * Opens an HTTP(S) connection using `java.base`'s `HttpURLConnection` (always present
+     * in Compose Desktop's jlink runtime image) and manually follows cross-host redirects
+     * (e.g. GitHub Releases -> objects.githubusercontent.com).
+     */
+    private fun openConnectionFollowingRedirects(
+        startUrl: String,
+        proxy: Proxy?,
+        headers: Map<String, String>,
+        connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 60_000,
+        maxRedirects: Int = 8,
+    ): HttpURLConnection {
+        var currentUrl = startUrl
+        repeat(maxRedirects + 1) {
+            val url = URI(currentUrl).toURL()
+            val conn = (if (proxy != null) url.openConnection(proxy) else url.openConnection()) as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = connectTimeoutMs
+            conn.readTimeout = readTimeoutMs
+            conn.requestMethod = "GET"
+            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            val code = conn.responseCode
+            if (code in setOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IllegalStateException("Redirect (HTTP $code) missing Location header")
                 }
+                currentUrl = URI(currentUrl).resolve(location).toString()
+            } else {
+                return conn
             }
         }
-        return builder.build()
+        throw IllegalStateException("Too many redirects while fetching $startUrl")
     }
 
     suspend fun downloadAndInstall(
@@ -246,7 +267,7 @@ object AppSelfUpdater {
         cancelled.set(false)
         pendingRestartCommand = null
         val mode = detectInstallMode()
-        val client = buildHttpClient(proxyUrl)
+        val proxy = buildProxy(proxyUrl)
         val cacheDir = File(stateDir(), "downloads").apply { mkdirs() }
 
         try {
@@ -257,7 +278,7 @@ object AppSelfUpdater {
                     message = "Fetching release metadata from GitHub…",
                 )
             )
-            val asset = fetchReleaseAsset(client, includePrerelease, mode)
+            val asset = fetchReleaseAsset(proxy, includePrerelease, mode)
                 ?: throw IllegalStateException("No matching installer found in the latest GitHub Release.")
 
             val targetFile = File(cacheDir, asset.name)
@@ -272,7 +293,7 @@ object AppSelfUpdater {
             )
 
             // Download with resume support into .part
-            downloadWithResume(client, asset, partFile, onProgress)
+            downloadWithResume(proxy, asset, partFile, onProgress)
 
             // Verify integrity before touching anything installed
             onProgress(
@@ -346,7 +367,7 @@ object AppSelfUpdater {
     }
 
     private fun fetchReleaseAsset(
-        client: HttpClient,
+        proxy: Proxy?,
         includePrerelease: Boolean,
         mode: InstallMode,
     ): ReleaseAsset? {
@@ -355,17 +376,25 @@ object AppSelfUpdater {
         } else {
             "https://api.github.com/repos/$GITHUB_REPO/releases/latest"
         }
-        val req = HttpRequest.newBuilder(URI(url))
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", USER_AGENT)
-            .timeout(Duration.ofSeconds(20))
-            .GET()
-            .build()
-        val resp = client.send(req, HttpResponse.BodyHandlers.ofString())
-        if (resp.statusCode() !in 200..299) {
-            throw IllegalStateException("GitHub API returned HTTP ${resp.statusCode()}")
+        val conn = openConnectionFollowingRedirects(
+            startUrl = url,
+            proxy = proxy,
+            headers = mapOf(
+                "Accept" to "application/vnd.github+json",
+                "User-Agent" to USER_AGENT,
+            ),
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 20_000,
+        )
+        val body = try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("GitHub API returned HTTP $code")
+            }
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
         }
-        val body = resp.body()
         val releaseObj = if (includePrerelease) {
             UpdaterJson.parse(body).let { it as? List<*> }?.firstOrNull() as? Map<*, *>
         } else {
@@ -391,7 +420,7 @@ object AppSelfUpdater {
     }
 
     private suspend fun downloadWithResume(
-        client: HttpClient,
+        proxy: Proxy?,
         asset: ReleaseAsset,
         partFile: File,
         onProgress: (AppUpdateProgress) -> Unit,
@@ -415,68 +444,74 @@ object AppSelfUpdater {
             existing = 0L
         }
 
-        val reqBuilder = HttpRequest.newBuilder(URI(asset.url))
-            .header("User-Agent", USER_AGENT)
-            .timeout(Duration.ofMinutes(5))
-            .GET()
-        if (existing > 0L) {
-            reqBuilder.header("Range", "bytes=$existing-")
+        val headers = buildMap {
+            put("User-Agent", USER_AGENT)
+            if (existing > 0L) put("Range", "bytes=$existing-")
         }
-
-        val resp = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofInputStream())
-        val code = resp.statusCode()
-        if (code == 416) return
-        if (code !in setOf(200, 206)) {
-            throw IllegalStateException("Download failed with HTTP $code")
-        }
-
-        val append = code == 206 && existing > 0L
-        if (!append) existing = 0L
-
-        val contentLength = resp.headers().firstValueAsLong("content-length").orElse(-1L)
-        val total = asset.size ?: if (contentLength > 0L) existing + contentLength else null
-        var downloaded = existing
-        val startNs = System.nanoTime()
-        var lastEmitNs = 0L
-        val buffer = ByteArray(64 * 1024)
-
-        resp.body().use { input: InputStream ->
-            FileOutputStream(partFile, append).use { out ->
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    if (cancelled.get()) throw CancellationException("Cancelled by user")
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    out.write(buffer, 0, read)
-                    downloaded += read
-
-                    val nowNs = System.nanoTime()
-                    if (nowNs - lastEmitNs >= 120_000_000L || (total != null && downloaded >= total)) {
-                        lastEmitNs = nowNs
-                        val elapsedSec = ((nowNs - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
-                        val speed = (downloaded - existing) / elapsedSec
-                        val pct = if (total != null && total > 0L) {
-                            ((downloaded * 100.0) / total).toInt().coerceIn(0, 100)
-                        } else null
-                        onProgress(
-                            AppUpdateProgress(
-                                isActive = true,
-                                phase = "downloading",
-                                targetVersion = asset.version,
-                                downloadedBytes = downloaded,
-                                totalBytes = total,
-                                speedBps = speed,
-                                message = if (pct != null) {
-                                    "Downloading Fetchly v${asset.version}… $pct%"
-                                } else {
-                                    "Downloading Fetchly v${asset.version}…"
-                                },
-                            )
-                        )
-                    }
-                }
-                out.flush()
+        val conn = openConnectionFollowingRedirects(
+            startUrl = asset.url,
+            proxy = proxy,
+            headers = headers,
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 120_000,
+        )
+        try {
+            val code = conn.responseCode
+            if (code == 416) return
+            if (code !in setOf(200, 206)) {
+                throw IllegalStateException("Download failed with HTTP $code")
             }
+
+            val append = code == 206 && existing > 0L
+            if (!append) existing = 0L
+
+            val contentLength = conn.contentLengthLong
+            val total = asset.size ?: if (contentLength > 0L) existing + contentLength else null
+            var downloaded = existing
+            val startNs = System.nanoTime()
+            var lastEmitNs = 0L
+            val buffer = ByteArray(64 * 1024)
+
+            conn.inputStream.use { input: InputStream ->
+                FileOutputStream(partFile, append).use { out ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        if (cancelled.get()) throw CancellationException("Cancelled by user")
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        downloaded += read
+
+                        val nowNs = System.nanoTime()
+                        if (nowNs - lastEmitNs >= 120_000_000L || (total != null && downloaded >= total)) {
+                            lastEmitNs = nowNs
+                            val elapsedSec = ((nowNs - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                            val speed = (downloaded - existing) / elapsedSec
+                            val pct = if (total != null && total > 0L) {
+                                ((downloaded * 100.0) / total).toInt().coerceIn(0, 100)
+                            } else null
+                            onProgress(
+                                AppUpdateProgress(
+                                    isActive = true,
+                                    phase = "downloading",
+                                    targetVersion = asset.version,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total,
+                                    speedBps = speed,
+                                    message = if (pct != null) {
+                                        "Downloading Fetchly v${asset.version}… $pct%"
+                                    } else {
+                                        "Downloading Fetchly v${asset.version}…"
+                                    },
+                                )
+                            )
+                        }
+                    }
+                    out.flush()
+                }
+            }
+        } finally {
+            conn.disconnect()
         }
     }
 
