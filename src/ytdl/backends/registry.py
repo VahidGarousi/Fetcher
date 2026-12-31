@@ -69,10 +69,18 @@ def request_json(
     client: httpx.Client | None = None,
     json_body: dict[str, object] | None = None,
     headers: dict[str, str] | None = None,
+    proxy_url: str | None = None,
 ) -> dict[str, object]:
     """Perform a short-timeout JSON API call with normalized error handling."""
     owns_client = client is None
-    http_client = httpx.Client(timeout=timeout, follow_redirects=True) if owns_client else client
+    if owns_client:
+        kwargs: dict[str, object] = {"timeout": timeout, "follow_redirects": True}
+        cleaned_proxy = proxy_url.strip() if proxy_url else None
+        if cleaned_proxy:
+            kwargs["proxy"] = cleaned_proxy
+        http_client = httpx.Client(**kwargs)  # type: ignore[arg-type]
+    else:
+        http_client = client
     assert http_client is not None
     try:
         try:
@@ -112,6 +120,7 @@ class BackendRegistryConfig:
     api_timeout: float = 8.0
     cookies_from_browser: str | None = None
     cookies_file: str | None = None
+    proxy_url: str | None = None
 
 
 def build_backends(config: BackendRegistryConfig) -> list[BackendProvider]:
@@ -128,15 +137,22 @@ def build_backends(config: BackendRegistryConfig) -> list[BackendProvider]:
                     player_client=client_name,
                     cookies_from_browser=config.cookies_from_browser,
                     cookies_file=config.cookies_file,
+                    proxy_url=config.proxy_url,
                 )
             )
     for base_url in config.cobalt_instances:
         if base_url.strip():
-            backends.append(CobaltBackend(base_url, timeout=config.api_timeout))
+            backends.append(
+                CobaltBackend(base_url, timeout=config.api_timeout, proxy_url=config.proxy_url)
+            )
     for base_url in config.piped_instances:
         if base_url.strip():
-            backends.append(PipedBackend(base_url, timeout=config.api_timeout))
+            backends.append(
+                PipedBackend(base_url, timeout=config.api_timeout, proxy_url=config.proxy_url)
+            )
     for base_url in config.invidious_instances:
         if base_url.strip():
-            backends.append(InvidiousBackend(base_url, timeout=config.api_timeout))
+            backends.append(
+                InvidiousBackend(base_url, timeout=config.api_timeout, proxy_url=config.proxy_url)
+            )
     return backends

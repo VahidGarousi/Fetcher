@@ -406,3 +406,13 @@ def test_resolve_defaults_missing_subtitles_and_chapters_to_empty_tuples() -> No
     assert info.subtitles == ()
     assert info.automatic_captions == ()
     assert info.chapters == ()
+
+
+def test_ytdlp_backend_forwards_proxy_argument() -> None:
+    backend = YtDlpBackend(
+        proxy_url="socks5h://127.0.0.1:10808",
+        runner=_json_runner(_sample_payload()),
+    )
+    cmd = backend.build_command("https://youtube.com/watch?v=abc123")
+    assert "--proxy" in cmd
+    assert cmd[cmd.index("--proxy") + 1] == "socks5h://127.0.0.1:10808"

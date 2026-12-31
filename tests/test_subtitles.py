@@ -167,3 +167,9 @@ def test_download_subtitle_track_with_mock_transport() -> None:
     )
     with pytest.raises(SubtitleDownloadError):
         download_subtitle_track(selected[0], client=fail_client)
+
+
+def test_select_subtitle_tracks_deduplicates_repeated_languages() -> None:
+    selected, missing = select_subtitle_tracks(_sample_info(), ["fa", "FA", "en", "en"])
+    assert missing == []
+    assert [s.track.lang for s in selected] == ["fa", "en"]

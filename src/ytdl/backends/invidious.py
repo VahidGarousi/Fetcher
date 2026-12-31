@@ -50,10 +50,12 @@ class InvidiousBackend:
         instance_url: str,
         *,
         timeout: float = 8.0,
+        proxy_url: str | None = None,
         client: httpx.Client | None = None,
     ) -> None:
         self.instance_url = instance_url.rstrip("/")
         self.timeout = timeout
+        self.proxy_url = proxy_url.strip() if proxy_url else None
         self._client = client
         self.name = f"invidious:{self.instance_url}"
 
@@ -65,6 +67,7 @@ class InvidiousBackend:
             backend=self.name,
             timeout=self.timeout,
             client=self._client,
+            proxy_url=self.proxy_url,
         )
         if "error" in payload and payload["error"]:
             raise BackendError(f"{self.name} error: {payload['error']}", backend=self.name)

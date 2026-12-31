@@ -213,7 +213,7 @@ class TcpDaemonEngine(
                 uploader = obj.optString("uploader").takeIf { it.isNotBlank() },
                 durationSeconds = if (obj.isNull("duration_seconds")) null else obj.optInt("duration_seconds"),
                 thumbnailUrl = obj.optString("thumbnail_url").takeIf { it.isNotBlank() } ?: deriveYouTubeThumbnail(url),
-                chaptersCount = obj.optInt("chapters_count", 0),
+                chaptersCount = obj.optJSONArray("chapters")?.length() ?: obj.optInt("chapters_count", 0),
                 videos = videos,
                 audios = audios,
                 subtitles = subtitles,

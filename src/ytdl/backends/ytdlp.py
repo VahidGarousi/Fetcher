@@ -225,6 +225,7 @@ class YtDlpBackend:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         cookies_from_browser: str | None = None,
         cookies_file: Path | str | None = None,
+        proxy_url: str | None = None,
         runner: RunnerFn | None = None,
     ) -> None:
         if player_client not in VALID_PLAYER_CLIENTS:
@@ -241,6 +242,7 @@ class YtDlpBackend:
             cookies_from_browser.strip() if cookies_from_browser else None
         )
         self.cookies_file = str(Path(cookies_file).expanduser()) if cookies_file else None
+        self.proxy_url = proxy_url.strip() if proxy_url else None
         self._runner = runner
         self.name = (
             "yt-dlp" if player_client == "default" else f"yt-dlp:{player_client}"
@@ -259,6 +261,8 @@ class YtDlpBackend:
             cmd.extend(["--cookies-from-browser", self.cookies_from_browser])
         elif self.cookies_file:
             cmd.extend(["--cookies", self.cookies_file])
+        if self.proxy_url:
+            cmd.extend(["--proxy", self.proxy_url])
         cmd.append(url)
         return cmd
 
