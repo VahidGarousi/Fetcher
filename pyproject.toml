@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ytdl"
 version = "0.1.0"
-description = "Resumable YouTube video & MP3 downloader with local Light/Dark Web Studio, Textual TUI, CLI, multi-backend speed racing, and lossless ffmpeg muxing."
+description = "Open-source downloader for YouTube, Instagram, TikTok, X & more — Windows, Linux, macOS, standalone Android APK & CLI."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Vahid Garousi" }]

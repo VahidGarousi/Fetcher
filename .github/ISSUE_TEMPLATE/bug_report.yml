@@ -26,9 +26,13 @@ body:
     attributes:
       label: Interface
       options:
+        - Desktop — Windows
+        - Desktop — Linux (Omarchy / Arch / Ubuntu)
+        - Desktop — macOS
+        - Android (Standalone APK)
+        - CLI (`fetchly` / `ytdl`)
         - Web Studio (`ytdl` / `ytdl web`)
         - Terminal UI (`ytdl tui`)
-        - CLI (`ytdl download`)
     validations:
       required: true
 

@@ -1,0 +1,12 @@
+# Keep blank_issues_enabled: true so Fetchly's in-app pre-filled Issue Reporter works smoothly.
+blank_issues_enabled: true
+contact_links:
+  - name: Fetchly Download Page & FAQ
+    url: https://vahidgarousi.github.io/Fetchly/#faq
+    about: Setup guides, Instagram photos/carousels, YouTube cookies, and troubleshooting.
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/VahidGarousi/Fetchly/discussions
+    about: Ask questions, share feedback, or suggest new features with the community.
+  - name: Latest Release & Installers
+    url: https://github.com/VahidGarousi/Fetchly/releases/latest
+    about: Download Windows, Android, Linux, and macOS builds.
