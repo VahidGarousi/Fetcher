@@ -249,6 +249,7 @@ class UnixSocketEngine(
                 PlaylistItemDraft(
                     index = idx,
                     url = itemUrl,
+                    videoId = it["video_id"]?.toString().orEmpty(),
                     title = it["title"]?.toString()?.ifBlank { itemUrl } ?: itemUrl,
                     durationSeconds = (it["duration_seconds"] as? Number)?.toInt(),
                     thumbnailUrl = (it["thumbnail_url"] as? String)?.takeIf(String::isNotBlank)
@@ -331,8 +332,19 @@ class UnixSocketEngine(
         parseReceipt(requireOkResult(rpc("update_engine")))
             ?: UpdateReceipt(status = "failed", message = "Empty receipt from daemon")
 
-    override suspend fun setBrowserCookies(browser: String) {
-        requireOkResult(rpc("set_browser_cookies", """{"browser":${escapeJson(browser)}}"""))
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun setBrowserCookies(browser: String): MediaComponentInfo? {
+        val map = requireOkResult(rpc("set_browser_cookies", """{"browser":${escapeJson(browser)}}""")) as? Map<String, Any?>
+        val need = map?.get("needs_install") as? Map<String, Any?> ?: return null
+        return MediaComponentInfo(
+            id = need["id"]?.toString().orEmpty(),
+            label = need["label"]?.toString().orEmpty(),
+            installed = (need["installed"] as? Boolean) ?: false,
+            reason = need["reason"]?.toString().orEmpty(),
+            packageName = need["package_name"]?.toString().orEmpty(),
+            installCommand = need["install_command"]?.toString().orEmpty(),
+            canInstall = (need["can_install"] as? Boolean) ?: false,
+        )
     }
 
     @Suppress("UNCHECKED_CAST")

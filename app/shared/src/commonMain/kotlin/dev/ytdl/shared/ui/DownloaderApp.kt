@@ -920,9 +920,29 @@ private fun SimpleJobCard(
     } else {
         null
     }
+    val errLower = job.error.orEmpty().lowercase()
+    val isAuthFailure = job.status == JobStatus.FAILED && (
+        errLower.contains("sign in to confirm") ||
+            errLower.contains("not a bot") ||
+            errLower.contains("cookies-from-browser") ||
+            errLower.contains("login required")
+        )
+    val isOutdatedFailure = job.status == JobStatus.FAILED && (
+        errLower.contains("unable to extract") ||
+            errLower.contains("nsig") ||
+            errLower.contains("player response") ||
+            errLower.contains("403 forbidden")
+        )
+    val friendlyError = when {
+        isAuthFailure -> "${strings.authNeededTitle} — ${strings.browserCookiesHint}"
+        isOutdatedFailure -> strings.apiChangedTitle
+        job.status == JobStatus.FAILED && errLower.contains("429") -> "Rate-limited by site — wait a moment and retry."
+        job.status == JobStatus.FAILED -> job.error?.takeIf { it.isNotBlank() }
+        else -> null
+    }
     val statusParts = buildList {
         add(
-            job.error?.takeIf { job.status == JobStatus.FAILED }
+            friendlyError
                 ?: (strings.statusNames[job.status] ?: job.status.name)
         )
         job.formattedSpeed?.let { add(localizeDigits(it, useFa)) }
@@ -1072,6 +1092,29 @@ private fun SimpleJobCard(
                     }
                 }
                 job.status == JobStatus.FAILED -> {
+                    if (isAuthFailure) {
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.OpenSettings(true)) },
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.warningSoft,
+                                contentColor = palette.warning,
+                            ),
+                        ) {
+                            Text("Cookies", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else if (isOutdatedFailure) {
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.OpenUpdatesDialog(true)) },
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accentSoft,
+                                contentColor = palette.accent,
+                            ),
+                        ) {
+                            Text(strings.updatesNavLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     OutlinedButton(
                         onClick = { onIntent(DownloaderIntent.ResumeJob(job.id)) },
                         shape = RoundedCornerShape(9.dp),
@@ -2086,138 +2129,268 @@ private fun PlaylistBatchDialog(
     onIntent: (DownloaderIntent) -> Unit,
 ) {
     val pl = state.playlistDraft
+    val useFa = state.settings.usePersianDigits
     val selectedItem = pl.items.firstOrNull { it.index == pl.selectedItemIndex }
+    val shape = RoundedCornerShape(palette.dialogRadiusDp.dp)
+    val closeOrBack: () -> Unit = {
+        if (selectedItem != null) {
+            onIntent(DownloaderIntent.SelectPlaylistItemDetail(null))
+        } else {
+            onIntent(DownloaderIntent.ClosePlaylistDialog)
+        }
+    }
 
-    AlertDialog(
-        onDismissRequest = { onIntent(DownloaderIntent.ClosePlaylistDialog) },
-        containerColor = palette.surface,
-        shape = RoundedCornerShape(palette.dialogRadiusDp.dp),
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ThumbnailImage(
-                    url = pl.thumbnailUrl ?: pl.items.firstOrNull()?.thumbnailUrl,
-                    fallbackGlyph = "☰",
-                    accentColor = palette.playlist,
-                    bgColor = palette.playlistSoft,
+    Dialog(
+        onDismissRequest = closeOrBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 720.dp)
+                .heightIn(max = 740.dp)
+                .border(1.dp, palette.border, shape),
+            color = palette.surface,
+            shape = shape,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header
+                Row(
                     modifier = Modifier
-                        .size(width = 88.dp, height = 50.dp)
-                        .clip(RoundedCornerShape(9.dp)),
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        pl.title.ifBlank { strings.playlistTitle },
-                        color = palette.foreground,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ThumbnailImage(
+                        url = pl.thumbnailUrl ?: pl.items.firstOrNull()?.thumbnailUrl,
+                        fallbackGlyph = "☰",
+                        accentColor = palette.playlist,
+                        bgColor = palette.playlistSoft,
+                        modifier = Modifier
+                            .size(width = 104.dp, height = 58.dp)
+                            .clip(RoundedCornerShape(10.dp)),
                     )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            pl.title.ifBlank { strings.playlistTitle },
+                            color = palette.foreground,
+                            fontSize = 16.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DialogPill(
+                                text = localizeDigits("${pl.selectedCount} / ${pl.items.size} ${strings.selectedSuffix}", useFa),
+                                bg = palette.playlistSoft,
+                                fg = palette.playlist,
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(palette.playlistSoft)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.background)
+                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                            .clickable(onClick = closeOrBack),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            "${pl.selectedCount} / ${pl.items.size} ${strings.selectedSuffix}",
-                            color = palette.playlist,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Text("✕", color = palette.muted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (pl.isLoading) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.playlist)
-                        Text(strings.gettingButton, color = palette.muted, fontSize = 13.sp)
-                    }
-                }
-                pl.error?.let { Text(it, color = palette.danger, fontSize = 12.5.sp) }
 
-                // Simple batch controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // Body
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Checkbox(checked = pl.skipArchived, onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistSkipArchived) })
-                    Text(strings.skipSaved, color = palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                }
-
-                // Detail view when user clicks a video in the playlist
-                if (selectedItem != null) {
-                    PlaylistItemDetailPanel(
-                        item = selectedItem,
-                        total = pl.items.size,
-                        strings = strings,
-                        palette = palette,
-                        onIntent = onIntent,
-                    )
-                } else {
-                    pl.items.forEach { item ->
+                    if (pl.isLoading) {
                         Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(vertical = 18.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.playlist)
+                            Text(strings.gettingButton, color = palette.muted, fontSize = 13.sp)
+                        }
+                    }
+                    pl.error?.let {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(palette.background)
-                                .border(1.dp, if (item.isCustomOverride) palette.accent else palette.border, RoundedCornerShape(10.dp))
-                                .clickable { onIntent(DownloaderIntent.SelectPlaylistItemDetail(item.index)) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .background(palette.dangerSoft)
+                                .border(1.dp, palette.danger.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                .padding(12.dp),
                         ) {
-                            Checkbox(
-                                checked = item.checked,
-                                onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistItemChecked(item.index)) },
-                            )
-                            ThumbnailImage(
-                                url = item.thumbnailUrl ?: deriveYouTubeThumbnail(item.url),
-                                fallbackGlyph = if (item.preset == SimpleQualityPreset.AUDIO_MP3) "♪" else "▶",
-                                accentColor = palette.accent,
-                                bgColor = palette.surfaceElevated,
-                                modifier = Modifier
-                                    .size(width = 64.dp, height = 36.dp)
-                                    .clip(RoundedCornerShape(6.dp)),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title.ifBlank { item.url }, color = palette.foreground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(it, color = palette.danger, fontSize = 12.5.sp)
+                        }
+                    }
+
+                    if (pl.items.isNotEmpty() && selectedItem == null) {
+                        // Batch controls: Select all + default quality + skip saved
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            TextButton(onClick = { onIntent(DownloaderIntent.TogglePlaylistSelectAll) }) {
                                 Text(
-                                    strings.presetTitles[item.preset] ?: item.preset.name,
-                                    color = if (item.isCustomOverride) palette.accent else palette.muted,
-                                    fontSize = 11.sp,
+                                    if (pl.selectedCount == pl.items.size) strings.filterAll + " ✓" else strings.filterAll,
+                                    color = palette.accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
-                            Text(strings.customize, color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Box(modifier = Modifier.weight(1f).widthIn(max = 260.dp)) {
+                                SegmentedRow(
+                                    options = listOf(
+                                        SimpleQualityPreset.FULL_HD to "1080p",
+                                        SimpleQualityPreset.COMPACT_HD to "720p",
+                                        SimpleQualityPreset.AUDIO_MP3 to "MP3",
+                                    ),
+                                    selected = pl.defaultPreset,
+                                    palette = palette,
+                                    onSelect = { onIntent(DownloaderIntent.SetPlaylistDefaultPreset(it)) },
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { onIntent(DownloaderIntent.TogglePlaylistSkipArchived) },
+                            ) {
+                                Checkbox(checked = pl.skipArchived, onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistSkipArchived) })
+                                Text(strings.skipSaved, color = palette.muted, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+
+                    // Detail view when user clicks a video in the playlist
+                    if (selectedItem != null) {
+                        PlaylistItemDetailPanel(
+                            item = selectedItem,
+                            total = pl.items.size,
+                            strings = strings,
+                            palette = palette,
+                            onIntent = onIntent,
+                        )
+                    } else {
+                        pl.items.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.background)
+                                    .border(1.dp, if (item.isCustomOverride) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                    .clickable { onIntent(DownloaderIntent.SelectPlaylistItemDetail(item.index)) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Checkbox(
+                                    checked = item.checked,
+                                    onCheckedChange = { onIntent(DownloaderIntent.TogglePlaylistItemChecked(item.index)) },
+                                )
+                                ThumbnailImage(
+                                    url = item.thumbnailUrl ?: deriveYouTubeThumbnail(item.url),
+                                    fallbackGlyph = if (item.preset == SimpleQualityPreset.AUDIO_MP3) "♪" else "▶",
+                                    accentColor = palette.accent,
+                                    bgColor = palette.surfaceElevated,
+                                    modifier = Modifier
+                                        .size(width = 76.dp, height = 43.dp)
+                                        .clip(RoundedCornerShape(7.dp)),
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            item.title.ifBlank { item.url },
+                                            color = if (item.isArchived) palette.muted else palette.foreground,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (item.isArchived) {
+                                            DialogPill(
+                                                text = strings.alreadySaved,
+                                                bg = palette.successSoft,
+                                                fg = palette.success,
+                                            )
+                                        }
+                                    }
+                                    val meta = buildList {
+                                        add(strings.presetTitles[item.preset] ?: item.preset.name)
+                                        item.formattedDuration?.let { add(localizeDigits(it, useFa)) }
+                                    }.joinToString(" · ")
+                                    Text(
+                                        meta,
+                                        color = if (item.isCustomOverride) palette.accent else palette.muted,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                Text(strings.customize, color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.border)
+
+                // Footer
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = closeOrBack,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(strings.cancel, color = palette.foreground, fontSize = 13.sp)
+                    }
+                    if (selectedItem != null) {
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.SelectPlaylistItemDetail(null)) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                        ) {
+                            Text(strings.done, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        Button(
+                            onClick = { onIntent(DownloaderIntent.SubmitPlaylist) },
+                            enabled = pl.selectedCount > 0,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                        ) {
+                            Text(
+                                localizeDigits("↓ ${strings.downloadButton} (${pl.selectedCount})", useFa),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = { onIntent(DownloaderIntent.ClosePlaylistDialog) }) {
-                Text(strings.cancel, color = palette.muted)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onIntent(DownloaderIntent.SubmitPlaylist) },
-                enabled = pl.selectedCount > 0,
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-            ) {
-                Text("${strings.downloadButton} (${pl.selectedCount})", fontWeight = FontWeight.SemiBold)
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -2379,6 +2552,15 @@ private fun SettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (settings.daemonEndpoint != "unix") {
+                    OutlinedTextField(
+                        value = settings.daemonEndpoint,
+                        onValueChange = { onIntent(DownloaderIntent.SetDaemonEndpoint(it)) },
+                        label = { Text("Daemon address (host:port, restart after change)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 HorizontalDivider(color = palette.border)
                 Text(strings.updatesSection, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)

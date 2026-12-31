@@ -25,7 +25,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.AppImage, TargetFormat.Deb, TargetFormat.Dmg)
             packageName = "Fetchly"
-            packageVersion = "0.4.0"
+            packageVersion = "0.4.2"
             description = "Simple, fast YouTube & media downloader with smart format selection and in-app GitHub updates"
             vendor = "Vahid Garousi"
             linux {

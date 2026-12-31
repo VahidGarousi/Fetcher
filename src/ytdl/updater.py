@@ -33,7 +33,7 @@ import httpx
 
 from ytdl.paths import resolve_paths
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.2"
 GITHUB_REPO = "VahidGarousi/downloader"
 YTDLP_GITHUB_REPO = "yt-dlp/yt-dlp"
 PACK_FORMAT = "fetchly-pack-v1"
@@ -124,6 +124,17 @@ def diagnose_error(message: str) -> dict[str, Any]:
     """Classify a raw extractor/backend error into actionable guidance."""
     text = (message or "").strip()
     lowered = text.lower()
+    if "secretstorage not available" in lowered or "cannot decrypt v11 cookies" in lowered:
+        return {
+            "kind": "auth_required",
+            "suggest_cookies": True,
+            "suggest_engine_update": True,
+            "hint": (
+                "yt-dlp couldn't read Chrome's keyring cookies on Linux. "
+                "Update yt-dlp from GitHub (Fetchly → Updates) or install "
+                "`python-secretstorage`, then try `chrome+gnomekeyring`."
+            ),
+        }
     if any(
         tok in lowered
         for tok in (
@@ -954,7 +965,74 @@ def sign_engine_pack(
     return Path(output_path)
 
 
-_ALLOWED_MEDIA_COMPONENTS = ("mpv", "ffmpeg", "dav1d")
+_ALLOWED_MEDIA_COMPONENTS = ("mpv", "ffmpeg", "dav1d", "secretstorage")
+
+
+def _python_has_secretstorage() -> bool:
+    import importlib.util
+
+    if importlib.util.find_spec("secretstorage") is not None:
+        return True
+    # Also probe system python3 used by Arch/Ubuntu packaged /usr/bin/yt-dlp
+    try:
+        proc = _default_runner(["/usr/bin/python3", "-c", "import secretstorage"], 5.0)
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def normalize_browser_cookie_spec(browser: str) -> str:
+    """Automatically attach ``+gnomekeyring`` on Linux Chromium browsers when available."""
+    raw = (browser or "").strip()
+    if not raw:
+        return ""
+    if "+" in raw:
+        return raw
+    base, sep, rest = raw.partition(":")
+    base_low = base.strip().lower()
+    if base_low in {"chrome", "chromium", "brave", "edge", "vivaldi", "opera"}:
+        if os.name == "posix" and (shutil.which("gnome-keyring-daemon") or shutil.which("secret-tool")):
+            return f"{base_low}+gnomekeyring{sep}{rest}"
+    return f"{base_low}{sep}{rest}" if not sep else raw
+
+
+def detect_browser_profiles() -> list[dict[str, str]]:
+    """List installed browsers and profile names (never reads cookies or passwords)."""
+    home = Path.home()
+    candidates = [
+        ("chrome", "Chrome", home / ".config/google-chrome"),
+        ("chromium", "Chromium", home / ".config/chromium"),
+        ("brave", "Brave", home / ".config/BraveSoftware/Brave-Browser"),
+        ("edge", "Edge", home / ".config/microsoft-edge"),
+    ]
+    out: list[dict[str, str]] = []
+    if shutil.which("firefox") or (home / ".mozilla/firefox").is_dir():
+        out.append({"browser": "firefox", "spec": "firefox", "label": "Firefox"})
+    for b_id, b_name, root in candidates:
+        if not root.is_dir():
+            continue
+        prof_dirs = sorted(
+            p for p in root.iterdir()
+            if p.is_dir() and (p.name == "Default" or p.name.startswith("Profile "))
+            and (p / "Cookies").exists()
+        )
+        if not prof_dirs:
+            out.append({"browser": b_id, "spec": normalize_browser_cookie_spec(b_id), "label": b_name})
+            continue
+        for pdir in prof_dirs:
+            display = pdir.name
+            prefs = pdir / "Preferences"
+            if prefs.is_file():
+                try:
+                    data = json.loads(prefs.read_text(encoding="utf-8", errors="ignore"))
+                    prof_name = (data.get("profile") or {}).get("name")
+                    if isinstance(prof_name, str) and prof_name.strip():
+                        display = prof_name.strip()
+                except (OSError, ValueError):
+                    pass
+            spec = normalize_browser_cookie_spec(b_id if pdir.name == "Default" else f"{b_id}:{pdir.name}")
+            out.append({"browser": b_id, "spec": spec, "label": f"{b_name} · {display}"})
+    return out
 
 
 def _detect_package_manager() -> tuple[str, list[str]]:
@@ -973,10 +1051,30 @@ def _detect_package_manager() -> tuple[str, list[str]]:
 
 def _package_name_for(component: str, manager: str) -> str:
     mapping = {
-        "pacman": {"mpv": "mpv", "ffmpeg": "ffmpeg", "dav1d": "dav1d"},
-        "apt": {"mpv": "mpv", "ffmpeg": "ffmpeg", "dav1d": "libdav1d-dev"},
-        "dnf": {"mpv": "mpv", "ffmpeg": "ffmpeg", "dav1d": "libdav1d"},
-        "brew": {"mpv": "mpv", "ffmpeg": "ffmpeg", "dav1d": "dav1d"},
+        "pacman": {
+            "mpv": "mpv",
+            "ffmpeg": "ffmpeg",
+            "dav1d": "dav1d",
+            "secretstorage": "python-secretstorage",
+        },
+        "apt": {
+            "mpv": "mpv",
+            "ffmpeg": "ffmpeg",
+            "dav1d": "libdav1d-dev",
+            "secretstorage": "python3-secretstorage",
+        },
+        "dnf": {
+            "mpv": "mpv",
+            "ffmpeg": "ffmpeg",
+            "dav1d": "libdav1d",
+            "secretstorage": "python3-secretstorage",
+        },
+        "brew": {
+            "mpv": "mpv",
+            "ffmpeg": "ffmpeg",
+            "dav1d": "dav1d",
+            "secretstorage": "secretstorage",
+        },
     }
     return mapping.get(manager, {}).get(component, component)
 
@@ -1011,6 +1109,7 @@ def detect_media_environment(*, runner: RunnerFn | None = None) -> dict[str, Any
     has_ffmpeg = shutil.which("ffmpeg") is not None
     has_mpv = shutil.which("mpv") is not None
     has_av1 = _ffmpeg_supports_av1(runner=runner)
+    has_secretstorage = os.name != "posix" or _python_has_secretstorage()
 
     def _entry(comp_id: str, label: str, installed: bool, reason: str) -> dict[str, Any]:
         pkg = _package_name_for(comp_id, manager)
@@ -1043,6 +1142,12 @@ def detect_media_environment(*, runner: RunnerFn | None = None) -> dict[str, Any
             "mpv player",
             has_mpv,
             "Reliably plays AV1, VP9, Opus, MKV, and subtitles.",
+        ),
+        _entry(
+            "secretstorage",
+            "Keyring cookies (secretstorage)",
+            has_secretstorage,
+            "Lets yt-dlp read Chrome/Chromium/Brave sign-in cookies from your Linux keyring.",
         ),
     ]
     return {
@@ -1153,6 +1258,7 @@ __all__ = [
     "PACK_FORMAT",
     "YTDLP_GITHUB_REPO",
     "check_updates",
+    "detect_browser_profiles",
     "detect_keyring_backend",
     "detect_media_environment",
     "diagnose_error",
@@ -1165,6 +1271,7 @@ __all__ = [
     "list_installed_packs",
     "load_journal",
     "managed_ytdlp_path",
+    "normalize_browser_cookie_spec",
     "parse_version_tuple",
     "probe_video_codec",
     "record_receipt",

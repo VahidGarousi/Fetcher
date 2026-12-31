@@ -237,6 +237,7 @@ class TcpDaemonEngine(
                         PlaylistItemDraft(
                             index = i,
                             url = itemUrl,
+                            videoId = it.optString("video_id"),
                             title = it.optString("title").ifBlank { itemUrl },
                             durationSeconds = if (it.isNull("duration_seconds")) null else it.optInt("duration_seconds"),
                             thumbnailUrl = it.optString("thumbnail_url").takeIf(String::isNotBlank)
@@ -344,9 +345,18 @@ class TcpDaemonEngine(
             ?: UpdateReceipt(status = "failed", message = "Empty receipt from daemon")
     }
 
-    override suspend fun setBrowserCookies(browser: String) = withContext(Dispatchers.IO) {
-        requireOk(rpc("set_browser_cookies", JSONObject().put("browser", browser)))
-        Unit
+    override suspend fun setBrowserCookies(browser: String): MediaComponentInfo? = withContext(Dispatchers.IO) {
+        val obj = requireOk(rpc("set_browser_cookies", JSONObject().put("browser", browser))) as? JSONObject
+        val need = obj?.optJSONObject("needs_install") ?: return@withContext null
+        MediaComponentInfo(
+            id = need.optString("id"),
+            label = need.optString("label"),
+            installed = need.optBoolean("installed", false),
+            reason = need.optString("reason"),
+            packageName = need.optString("package_name"),
+            installCommand = need.optString("install_command"),
+            canInstall = need.optBoolean("can_install", false),
+        )
     }
 
     override suspend fun checkMediaEnv(): MediaEnvStatus = withContext(Dispatchers.IO) {

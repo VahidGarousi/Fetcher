@@ -72,7 +72,8 @@ enum class VideoFilter {
 
 fun isPlaylistUrl(url: String): Boolean {
     val lowered = url.trim().lowercase()
-    return lowered.contains("list=") || lowered.contains("/playlist")
+    return lowered.contains("/playlist") ||
+        (lowered.contains("list=") && !Regex("""[?&]v=""").containsMatchIn(lowered))
 }
 
 private fun videoCodecRank(family: String?, profile: RankingProfile): Int = when (family?.lowercase()) {
@@ -243,6 +244,7 @@ data class ResolvedMedia(
 data class PlaylistItemDraft(
     val index: Int,
     val url: String,
+    val videoId: String = "",
     val title: String = "",
     val durationSeconds: Int? = null,
     val thumbnailUrl: String? = null,
@@ -251,7 +253,16 @@ data class PlaylistItemDraft(
     val checked: Boolean = true,
     val isCustomOverride: Boolean = false,
     val isArchived: Boolean = false,
-)
+) {
+    val formattedDuration: String?
+        get() = durationSeconds?.takeIf { it > 0 }?.let { sec ->
+            val h = sec / 3600
+            val m = (sec % 3600) / 60
+            val s = sec % 60
+            if (h > 0) "$h:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
+            else "$m:${s.toString().padStart(2, '0')}"
+        }
+}
 
 data class PlaylistDetails(
     val title: String = "",
@@ -486,7 +497,7 @@ data class UpdatePreferences(
 )
 
 data class UpdateStatus(
-    val appVersion: String = "0.4.0",
+    val appVersion: String = "0.4.2",
     val appLatest: String? = null,
     val appUpdateAvailable: Boolean = false,
     val appReleaseUrl: String = "https://github.com/VahidGarousi/downloader/releases",

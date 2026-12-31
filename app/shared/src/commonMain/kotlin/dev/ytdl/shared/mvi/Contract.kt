@@ -131,6 +131,7 @@ sealed interface DownloaderIntent {
     data class SetThemeMode(val mode: ThemeMode) : DownloaderIntent
     data class SetSpeedLimitKbps(val kbps: Int) : DownloaderIntent
     data class SetProxyUrl(val proxyUrl: String) : DownloaderIntent
+    data class SetDaemonEndpoint(val endpoint: String) : DownloaderIntent
     data class SetPostAction(val action: PostAction) : DownloaderIntent
     data class ToggleAutoRetry(val enabled: Boolean) : DownloaderIntent
     data object DismissError : DownloaderIntent
@@ -309,8 +310,26 @@ object DownloaderReducer {
             )
         }
         is DownloaderIntent.PlaylistDetailsLoaded -> {
+            val savedIds = state.jobs
+                .filter { it.status == dev.ytdl.shared.model.JobStatus.COMPLETED }
+                .flatMap { job ->
+                    listOfNotNull(
+                        job.url.trim().lowercase().takeIf { it.isNotEmpty() },
+                        Regex("""[?&]v=([A-Za-z0-9_-]{6,})""").find(job.url)?.groupValues?.getOrNull(1),
+                        Regex("""youtu\.be/([A-Za-z0-9_-]{6,})""").find(job.url)?.groupValues?.getOrNull(1),
+                    )
+                }
+                .toSet()
             val applied = intent.details.items.mapIndexed { idx, item ->
-                item.copy(index = idx, preset = state.playlistDraft.defaultPreset)
+                val archived = item.isArchived ||
+                    item.url.trim().lowercase() in savedIds ||
+                    (item.videoId.isNotBlank() && item.videoId in savedIds)
+                item.copy(
+                    index = idx,
+                    preset = state.playlistDraft.defaultPreset,
+                    isArchived = archived,
+                    checked = if (state.playlistDraft.skipArchived && archived) false else item.checked,
+                )
             }
             state.copy(
                 playlistDialogOpen = true,
@@ -401,6 +420,7 @@ object DownloaderReducer {
             settings = state.settings.copy(speedLimitKbps = intent.kbps.coerceAtLeast(0))
         )
         is DownloaderIntent.SetProxyUrl -> state.copy(settings = state.settings.copy(proxyUrl = intent.proxyUrl))
+        is DownloaderIntent.SetDaemonEndpoint -> state.copy(settings = state.settings.copy(daemonEndpoint = intent.endpoint))
         is DownloaderIntent.SetPostAction -> state.copy(settings = state.settings.copy(postAction = intent.action))
         is DownloaderIntent.ToggleAutoRetry -> state.copy(settings = state.settings.copy(autoRetry = intent.enabled))
         DownloaderIntent.DismissError -> state.copy(errorMessage = null)

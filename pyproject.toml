@@ -51,6 +51,7 @@ Changelog = "https://github.com/VahidGarousi/downloader/blob/main/CHANGELOG.md"
 
 [project.scripts]
 ytdl = "ytdl.cli:run"
+fetchly = "ytdl.cli:run"
 
 [dependency-groups]
 dev = [

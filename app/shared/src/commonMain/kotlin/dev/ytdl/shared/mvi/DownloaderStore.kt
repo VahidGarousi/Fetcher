@@ -78,6 +78,8 @@ class DownloaderStore(
                     playlistDialogOpen = true,
                     playlistDraft = it.playlistDraft.copy(
                         sourceUrl = url,
+                        title = "",
+                        thumbnailUrl = null,
                         isLoading = true,
                         error = null,
                         items = emptyList(),
@@ -190,6 +192,7 @@ class DownloaderStore(
                         AddJobDraft(
                             url = item.url,
                             title = item.title,
+                            mediaId = item.videoId.ifBlank { null },
                             quality = item.preset.qualitySpec,
                             outputMode = item.preset.outputMode,
                             subLangs = if (item.includeSubs) "fa,en" else "",
@@ -296,9 +299,11 @@ class DownloaderStore(
     private fun launchSetBrowserCookies(browser: String) {
         scope.launch {
             runCatching { engine.setBrowserCookies(browser) }
-                .onSuccess {
+                .onSuccess { needsInstall ->
                     dispatch(DownloaderIntent.BrowserCookiesSaved(browser))
-                    if (_state.value.addDialogOpen && _state.value.draft.url.isNotBlank() && _state.value.draft.suggestCookies) {
+                    if (needsInstall != null) {
+                        dispatch(DownloaderIntent.RequestCodecInstall(needsInstall))
+                    } else if (_state.value.addDialogOpen && _state.value.draft.url.isNotBlank() && _state.value.draft.suggestCookies) {
                         dispatch(DownloaderIntent.FetchUrl)
                     }
                 }
@@ -321,6 +326,9 @@ class DownloaderStore(
                 .onSuccess { receipt ->
                     dispatch(DownloaderIntent.CodecInstallFinished(receipt))
                     launchCheckMediaEnv()
+                    if (receipt.status == "verified" && _state.value.addDialogOpen && _state.value.draft.url.isNotBlank() && _state.value.draft.suggestCookies) {
+                        dispatch(DownloaderIntent.FetchUrl)
+                    }
                 }
                 .onFailure { err ->
                     dispatch(
